@@ -1,0 +1,27 @@
+[package]
+name = "vial-app"
+description = "Vial keyboard configurator: glass UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+vial-core = { path = "../vial-core" }
+hidapi.workspace = true
+log.workspace = true
+ttf-parser = "0.25"
+rfd = "0.15"
+dirs = "5"
+ureq = "2"
+serde_json.workspace = true
+vial-toolbox = { path = "../vial-toolbox" }
+
+[target.'cfg(windows)'.dependencies]
+rf-glass.workspace = true
+raw-window-handle.workspace = true
+winreg = "0.56"
+tray-icon = "0.21"
+
+[build-dependencies]
+embed-resource.workspace = true

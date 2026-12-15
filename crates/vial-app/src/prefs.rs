@@ -1,0 +1,198 @@
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::settings::Lang;
+use crate::ui::{chip, ic, panel, tap, toggle};
+use crate::tray;
+use crate::updater::{self, Release};
+use crate::pages::shell;
+use crate::{Kind, VialApp};
+
+#[derive(Clone, PartialEq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    Latest,
+    Available(Release),
+    Downloading,
+    Failed(String),
+}
+
+impl VialApp {
+
+    pub fn check_update(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if matches!(self.update, UpdateState::Checking | UpdateState::Downloading) {
+            return;
+        }
+        self.update = UpdateState::Checking;
+        cx.notify();
+        let task = cx.background_executor().spawn(async move { updater::check() });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                s.update = match r {
+                    Ok(Some(rel)) => {
+                        s.update_prompt = true;
+                        tray::show(s.hwnd);
+                        s.say(Kind::Info, format!("Version {} is available.", rel.version));
+                        UpdateState::Available(rel)
+                    }
+                    Ok(None) => UpdateState::Latest,
+                    Err(e) if manual => UpdateState::Failed(e),
+                    Err(_) => UpdateState::Idle,
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn install_update(&mut self, rel: Release, cx: &mut Context<Self>) {
+        self.update_prompt = false;
+        self.update = UpdateState::Downloading;
+        cx.notify();
+        let task = cx.background_executor().spawn(async move { updater::download(&rel).and_then(|p| updater::launch(&p)) });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| match r {
+                Ok(()) => cx.quit(),
+                Err(e) => {
+                    s.update = UpdateState::Failed(e);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn peek_size_control(&self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let pct = self.settings.peek_size;
+        let (sw, sh) = (320.0_f32, 180.0_f32);
+        let kw = sw * f32::from(pct) / 100.0;
+        let kh = (crate::keypeek::aspect(self) * kw).min(sh * 0.6);
+
+        let (kx, ky) = ((sw - kw) / 2.0, sh - kh - 110.0 / 1080.0 * sh);
+        let mut screen = div()
+            .relative()
+            .w(px(sw))
+            .h(px(sh))
+            .flex_none()
+            .rounded_lg()
+            .overflow_hidden()
+            .bg(rgba(t.panel_hover()))
+            .border_1()
+            .border_color(rgba(t.key_line(false, false, 1.0)))
+            .child(div().absolute().left_0().bottom_0().w(px(sw)).h(px(8.0)).bg(crate::ui::a(0x000000, 0.35)));
+        let boxes = crate::keypeek::boxes(self, (0.0, 0.0, kw, kh));
+        if boxes.is_empty() {
+            screen = screen.child(div().absolute().left(px(kx)).top(px(ky)).w(px(kw)).h(px(kh)).rounded_md().border_1().border_color(rgba(t.text())).bg(crate::ui::a(0xA3FF12, 0.25)));
+        }
+        for (x0, y0, x1, y1) in boxes {
+            screen = screen.child(div().absolute().left(px(kx + x0)).top(px(ky + y0)).w(px((x1 - x0).max(1.0))).h(px((y1 - y0).max(1.0))).rounded(px(1.5)).bg(crate::ui::a(0xA3FF12, 0.55)));
+        }
+        let step = |label: &'static str, delta: i16, id: &'static str, cx: &mut Context<Self>| {
+            tap(chip(t, None, label, false).id(id), cx, move |s, cx| {
+                s.settings.peek_size = (i16::from(s.settings.peek_size) + delta).clamp(30, 95) as u8;
+                s.settings.save();
+                s.restart_peek(cx);
+            })
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(screen)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Overlay size: {pct}% of the screen width")))
+                    .child(div().flex().gap_2().child(step("Smaller", -5, "peek-sm", cx)).child(step("Larger", 5, "peek-lg", cx)))
+                    .child(div().text_xs().text_color(rgba(t.muted())).child("The preview shows your keyboard on a screen. It sits centred above the taskbar.")),
+            )
+    }
+
+    fn restart_peek(&mut self, cx: &mut Context<Self>) {
+        if let Some(w) = self.peek_win.take() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+        self.sync_peek(cx);
+    }
+
+    pub fn page_prefs(&self, cx: &mut Context<Self>, r: (f32, f32, f32, f32)) -> Div {
+        let t = self.theme;
+        let st = &self.settings;
+        let mut langs = div().flex().flex_wrap().gap_2();
+        for (i, l) in Lang::ALL.into_iter().enumerate() {
+            langs = langs.child(tap(chip(t, None, l.name(), st.lang == l).id(("lang", i)), cx, move |s, _| {
+                s.settings.lang = l;
+                s.settings.save();
+            }));
+        }
+        let (msg, action): (String, Option<Release>) = match &self.update {
+            UpdateState::Idle => (format!("You have version {}.", updater::CURRENT), None),
+            UpdateState::Checking => ("Looking for updates…".into(), None),
+            UpdateState::Latest => (format!("Version {} is the newest.", updater::CURRENT), None),
+            UpdateState::Available(rel) => (format!("Version {} is ready. Installing replaces the old files and reopens Vial.", rel.version), Some(rel.clone())),
+            UpdateState::Downloading => ("Downloading the update. Vial closes and reopens by itself.".into(), None),
+            UpdateState::Failed(e) => (e.clone(), None),
+        };
+        let row = |text: &'static str, hint: &'static str| div().flex().flex_col().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(text)).child(div().text_xs().text_color(rgba(t.muted())).child(hint));
+        shell(r).child(
+            panel(t)
+                .id("prefs-scroll")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .overflow_y_scroll()
+                .child(row("Key labels", "Changes the letters drawn on the keys to match your layout. The keys still send the same codes."))
+                .child(langs)
+                .child(tap(toggle(t, "Show each key's code under its name", st.show_hex).id("p-hex"), cx, |s, _| {
+                    s.settings.show_hex = !s.settings.show_hex;
+                    s.settings.save();
+                }))
+                .child(row("KeyPeek overlay", "The keys of your keyboard float above the taskbar, light up as you type and fade away when you stop. Add KeyPeek firmware to also follow layers live."))
+                .child(tap(toggle(t, "Show the KeyPeek overlay", st.keypeek).id("p-peek"), cx, |s, cx| {
+                    s.settings.keypeek = !s.settings.keypeek;
+                    s.settings.save();
+                    s.sync_peek(cx);
+                    if s.settings.keypeek {
+                        s.say(Kind::Info, "Type on your keyboard: the overlay appears above the taskbar and fades when you stop.");
+                    }
+                }))
+                .child(self.peek_size_control(cx))
+                .child(div().flex().child(tap(chip(t, Some(ic::COPY), "Copy firmware steps", false).id("p-peek-copy"), cx, |s, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(crate::keypeek::SETUP.to_owned()));
+                    s.say(Kind::Ok, "Firmware steps copied.");
+                })))
+                .child(row("QMK Toolbox", "Flashing firmware can replace your keyboard's software. Turn the tab off if you never need it."))
+                .child(tap(toggle(t, "Show the QMK Toolbox tab", st.toolbox).id("p-tb"), cx, |s, cx| {
+                    s.settings.toolbox = !s.settings.toolbox;
+                    s.settings.save();
+                    if !s.settings.toolbox && s.page == crate::Page::Toolbox {
+                        s.set_page(crate::Page::Prefs, cx);
+                    }
+                }))
+                .child(row("Updates", "Vial checks GitHub for a newer release and installs it for you."))
+                .child(tap(toggle(t, "Check for updates when Vial starts", st.auto_update).id("p-up"), cx, |s, _| {
+                    s.settings.auto_update = !s.settings.auto_update;
+                    s.settings.save();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(tap(chip(t, Some(ic::SYNC), "Check now", false).id("p-check"), cx, |s, cx| s.check_update(true, cx)))
+                        .when_some(action, |d, rel| d.child(tap(chip(t, Some(ic::SAVE), format!("Install {}", rel.version), true).id("p-install"), cx, move |s, cx| s.install_update(rel.clone(), cx))))
+                        .child(div().flex_1().text_sm().text_color(rgba(t.muted())).child(msg)),
+                ),
+        )
+    }
+}

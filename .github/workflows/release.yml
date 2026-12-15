@@ -1,0 +1,50 @@
+name: release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the Linux package to
+        default: v0.2.0
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - name: Patch older tags for the Linux glass stub
+        run: |
+          f=crates/vial-app/src/platform.rs
+          grep -B1 'pub struct LensSpec' $f | grep -q 'derive(Clone, Copy)' || sed -i 's/^    pub struct LensSpec/    #[derive(Clone, Copy)] pub struct LensSpec/' $f
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libusb-1.0-0-dev libhidapi-dev libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libx11-xcb-dev libfontconfig1-dev libasound2-dev libssl-dev libvulkan-dev pkg-config cmake clang
+      - run: cargo test -p vial-core -p vial-toolbox
+      - run: cargo build -p vial-app --release
+      - name: Package
+        run: |
+          d=vial-linux-x86_64
+          mkdir $d
+          cp target/release/vial-app $d/vial
+          cp assets/icon.png $d/vial.png
+          cp packaging/linux/* $d/
+          cp LICENSE THIRD_PARTY_LICENSES.txt $d/
+          chmod +x $d/install.sh $d/uninstall.sh $d/vial
+          tar -czf vial-linux-x86_64.tar.gz $d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: vial-linux-x86_64.tar.gz
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name || inputs.tag }}" vial-linux-x86_64.tar.gz --clobber

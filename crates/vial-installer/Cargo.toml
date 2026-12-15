@@ -1,0 +1,17 @@
+[package]
+name = "vial-installer"
+description = "Single-file glass installer for Vial (embeds vial.exe)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+rf-glass.workspace = true
+raw-window-handle.workspace = true
+winreg = "0.56"
+mslnk = "0.1"
+dirs = "5"
+
+[build-dependencies]
+embed-resource.workspace = true
