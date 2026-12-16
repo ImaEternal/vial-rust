@@ -96,32 +96,7 @@
 <div class="stage" id="demo">
 <div class="float a glass"><strong><i class="dot"></i>Connected</strong><span>Demo 65%, 4 layers</span></div>
 <div class="float b glass"><strong>Tap any key</strong><span>Then pick what it does</span></div>
-<div class="win" role="group" aria-label="Interactive demo of the Vial Rust window">
-<div class="tb"><svg class="ico fill logo" aria-hidden="true"><use href="#i-logo"/></svg><b>Vial</b><em>Demo 65%</em><span class="grow"></span><span class="chip match"><svg class="ico" aria-hidden="true"><use href="#i-sun"/></svg>Match system</span><span class="wc"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></span><span class="wc"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></span></div>
-<div class="body">
-<aside class="side" aria-label="Pages">
-<h6>Keyboard</h6>
-<span class="item dev"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>grid grid 650</span>
-<span class="item dev on"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Demo keyboard</span>
-<h6>Configure</h6>
-<a class="item on" href="#demo"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Keymap</a>
-<a class="item" href="#macros"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Macros</a>
-<a class="item" href="#boards"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>Tap Dance</a>
-<a class="item" href="#boards"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>Combos</a>
-<a class="item" href="#boards"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Key Overrides</a>
-<a class="item" href="#boards"><svg class="ico" aria-hidden="true"><use href="#i-left"/></svg>Alt Repeat</a>
-<a class="item" href="#boards"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>QMK Settings</a>
-<a class="item" href="#lighting"><svg class="ico" aria-hidden="true"><use href="#i-sun"/></svg>Lighting</a>
-<a class="item" href="#tester"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>Tester</a>
-<a class="item" href="#toolbox"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg>QMK Toolbox</a>
-<a class="item" href="#screens"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>Preferences</a>
-<h6>Files and security</h6>
-<span class="item dev"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg>Save layout</span>
-<span class="item dev"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Unlocked · lock now</span>
-</aside>
-<div class="main" id="hero-app"></div>
-</div>
-</div>
+<div id="hero-app" role="group" aria-label="Interactive demo of the Vial Rust window"></div>
 </div>
 </div></section>
 
@@ -249,11 +224,21 @@
 <h2>This is what it looks like.<br><span class="faint">Straight from the app.</span></h2>
 </div>
 <div class="shots">
-<figure class="shot big rv"><img src="assets/img/keymap-2d.png" width="1330" height="870" loading="lazy" alt="The keymap page in 2D, with the key picker below"><figcaption><b>Keymap, flat</b>Layers, copy and paste, and the key picker.</figcaption></figure>
-<figure class="shot big rv"><img src="assets/img/keymap-3d.png" width="1330" height="870" loading="lazy" alt="The keymap page as a 3D stack of layers"><figcaption><b>Keymap, 3D</b>Four layers stacked, one raised.</figcaption></figure>
-<figure class="shot rv"><img src="assets/img/tester.png" width="1330" height="870" loading="lazy" alt="The tester page with lit keys"><figcaption><b>Tester</b>Keys stay lit until you clear them.</figcaption></figure>
-<figure class="shot rv"><img src="assets/img/toolbox.png" width="1330" height="870" loading="lazy" alt="The QMK Toolbox page"><figcaption><b>QMK Toolbox</b>Flash and watch the output.</figcaption></figure>
-<figure class="shot rv"><img src="assets/img/preferences.png" width="1330" height="870" loading="lazy" alt="The preferences page"><figcaption><b>Preferences</b>Key labels, overlay, updates.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/layers.gif" width="880" height="573" loading="lazy" alt="Switching layers in the 3D view"><figcaption><b>Layers in 3D</b>Pick a layer and it lifts out of the stack.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/zoom.gif" width="880" height="573" loading="lazy" alt="Zooming into one key to engrave it"><figcaption><b>Zoom and engrave</b>Zoom into a key, change it, step back out.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/use-cases.gif" width="880" height="573" loading="lazy" alt="Applying a use case from the picker"><figcaption><b>Use cases</b>Arrow keys, a number pad or media keys in one click.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/tester.gif" width="880" height="573" loading="lazy" alt="Typing on a real keyboard lights the keys"><figcaption><b>Tester</b>Keys stay lit until you clear them.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/macros.gif" width="880" height="573" loading="lazy" alt="Building a macro from text and key steps"><figcaption><b>Macros</b>Text, key taps, waits, paste and record.</figcaption></figure>
+<figure class="shot big rv"><img src="assets/img/lighting.gif" width="880" height="573" loading="lazy" alt="Changing lighting effects and colour"><figcaption><b>Lighting</b>Effects, colour and a brightness cap.</figcaption></figure>
+<figure class="shot rv"><img src="assets/img/keymap-2d.png" width="1318" height="855" loading="lazy" alt="The keymap page in 2D with the key picker"><figcaption><b>Keymap</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/keymap-3d.png" width="1318" height="855" loading="lazy" alt="The keymap page as a 3D layer stack"><figcaption><b>Keymap, 3D</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/tap-dance.png" width="1318" height="855" loading="lazy" alt="The tap dance page"><figcaption><b>Tap dance</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/combos.png" width="1318" height="855" loading="lazy" alt="The combos page"><figcaption><b>Combos</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/key-overrides.png" width="1318" height="855" loading="lazy" alt="The key overrides page"><figcaption><b>Key overrides</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/alt-repeat.png" width="1318" height="855" loading="lazy" alt="The alt repeat page"><figcaption><b>Alt repeat</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/qmk-settings.png" width="1318" height="855" loading="lazy" alt="The QMK settings page"><figcaption><b>QMK settings</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/toolbox.png" width="1318" height="855" loading="lazy" alt="The QMK Toolbox page"><figcaption><b>QMK Toolbox</b></figcaption></figure>
+<figure class="shot rv"><img src="assets/img/preferences.png" width="1318" height="855" loading="lazy" alt="The preferences page"><figcaption><b>Preferences</b></figcaption></figure>
 </div>
 </div></section>
 

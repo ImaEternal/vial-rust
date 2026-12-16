@@ -49,6 +49,8 @@ Common layouts are ready made. Open **Choose a key → Use cases** and apply one
 
 ![Use cases](docs/img/use-cases.gif)
 
+![Use cases in the picker](docs/img/use-cases.png)
+
 ### Tester
 
 The tester tab has two tests:
@@ -57,6 +59,8 @@ The tester tab has two tests:
 - **Switch test** reads the keyboard's own switch matrix. The keyboard has to be unlocked.
 
 ![Typing test](docs/img/tester.gif)
+
+![Tester](docs/img/tester.png)
 
 ### QMK Toolbox
 
@@ -90,6 +94,34 @@ Boards that run plain VIA firmware work through layout profiles. A profile is a 
 ### XAP keyboards
 
 Boards running QMK's experimental XAP firmware show up in the device list with "(XAP)" after the name. Vial reads the layout from the board itself, so no profile is needed. You can view and change keys. Writes need the board unlocked: hold the unlock keys when asked, then try again.
+
+### Macros
+
+Build a macro from steps: type text, tap keys, hold and release keys, wait, or record keys straight from your keyboard. **Paste as text** adds whatever is on your clipboard as a new step, and `Ctrl+V` pastes into a text step. A meter shows how much of the board's macro space you have used.
+
+![Editing a macro](docs/img/macros.gif)
+
+![Macros page](docs/img/macros.png)
+
+### Lighting
+
+VialRGB, underglow and backlight live on one page. Brightness stops at the maximum your keyboard reports, and nothing above it is written.
+
+![Lighting](docs/img/lighting.gif)
+
+![Lighting page](docs/img/lighting.png)
+
+### Tap dance, combos and the rest
+
+One key, up to four actions, depending on how you tap or hold it. Combos, key overrides, alt repeat and QMK settings each have their own page.
+
+![Tap dance](docs/img/tap-dance.png)
+
+![Combos](docs/img/combos.png)
+
+![Key overrides](docs/img/key-overrides.png)
+
+![QMK settings](docs/img/qmk-settings.png)
 
 ### Everything else
 
