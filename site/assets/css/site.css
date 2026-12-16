@@ -367,7 +367,6 @@ details a{text-decoration:underline;text-underline-offset:3px}
 
 .kbs{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 @media (max-width:640px){
-.kbs .kb{min-width:560px}
 .plane{width:104%;margin-left:-52%}
 .scene{--sc:1.12}
 .stack3d{height:300px}
@@ -403,3 +402,95 @@ details a{text-decoration:underline;text-underline-offset:3px}
 .body{grid-template-columns:1fr}
 .side{display:none}
 }
+
+@media (max-width:640px){
+.k.xtra{display:none}
+.kb-in{--n:15!important}
+.k{padding:1px}
+.k>i{font-size:calc(var(--u)*.38);border-radius:calc(var(--u)*.2)}
+.k.small>i{font-size:calc(var(--u)*.27)}
+.k.tiny>i{font-size:calc(var(--u)*.21)}
+.win{border-radius:16px}
+.tb{height:42px;padding:0 10px}
+.main{padding:2px 8px 10px;gap:10px}
+.notice{padding:10px 12px;font-size:12.5px;gap:10px}
+.notice::before{height:20px}
+.bar .chip{height:30px;padding:0 12px;font-size:12px}
+.bar .chips:last-child .chip span{display:none}
+.bar .chips:last-child .chip{padding:0 10px}
+.panel,.mpanel{padding:10px}
+.panel .chips:not(.combine):not(.lpanel .chips),.chips.combine{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-10px;padding-right:10px}
+.panel>.chips:nth-of-type(1){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.panel .chips::-webkit-scrollbar{display:none}
+.panel .chip,.combine .chip{flex:none}
+.lpanel>.chips{flex-wrap:wrap!important;overflow:visible!important}
+.grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.opt{height:36px;font-size:11.5px}
+.act{gap:8px}
+.keysrow{flex-wrap:wrap}
+.ctl{gap:6px}
+.ctl>label{width:74px;font-size:12px}
+.tdslot{padding:8px 10px}
+.sends{font-size:12px}
+}
+
+@media (max-width:640px){
+.kbs{overflow:visible}
+.k>i{font-size:calc(var(--u)*.42)}
+.k.small>i{font-size:calc(var(--u)*.3)}
+.k.tiny>i{font-size:calc(var(--u)*.23)}
+.combine .hint{flex:none;white-space:nowrap}
+}
+@media (max-width:640px){
+.stack3d{height:330px}
+.plane{width:90%;margin-left:-45%;margin-top:-20%;--gap:50px;padding:4px}
+.scene{--sc:1}
+.plane .lab{font-size:10px;top:-18px}
+}
+.meter{margin-bottom:10px}
+.meter i{min-width:6px}
+@media (max-width:640px){
+.mlist{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mlist .chip{justify-content:center;padding:0 4px;font-size:12px}
+.mlist .chip.wide{font-size:11.5px}
+.mhead{flex-direction:column;gap:2px}
+.act{position:relative;flex-direction:column;align-items:stretch;gap:8px;padding:10px 40px 10px 12px}
+.act .x{position:absolute;right:8px;top:8px;margin:0}
+.act .keysrow{padding-top:0;align-items:flex-end}
+.mpanel>.chips .chip,.mpanel>.chips .chip span{font-size:12px}
+.mpanel>.chips .chip{height:30px;padding:0 11px}
+.tdrow{gap:6px}
+.screen{font-size:12px}
+}
+@media (max-width:640px){.act .field{flex:none;width:100%}}
+.track{max-width:none;min-width:60px}
+.ctl .sw{flex:1}
+@media (max-width:640px){
+.ctl>label{width:64px;font-size:12px;line-height:1.2}
+.val{width:28px;text-align:right}
+.rb{width:28px;height:28px}
+.lpanel .chip{height:28px;padding:0 10px;font-size:12px}
+.sw{gap:8px}
+.sw button{width:28px;height:28px}
+.note{font-size:12px}
+}
+@media (max-width:640px){.sw{gap:6px}.sw button{width:26px;height:26px}}
+.recent .slot{height:26px;min-width:26px;padding:0 7px;font-size:11px}
+@media (max-width:640px){
+.media .card{padding:4px;border-radius:18px}
+.media{margin:0 -6px}
+}
+@media (max-width:640px){
+.tbx .chips{flex-wrap:wrap!important;overflow:visible!important;margin-right:0;padding-right:0}
+.tbx .chips>.hint{flex:0 0 100%}
+.tbx .chip{height:30px;padding:0 11px;font-size:12px}
+.term{font-size:11.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.term div{white-space:pre-wrap}
+}
+.act .x{align-self:flex-start}
+.act .keysrow .chip{white-space:nowrap}
+.act{min-width:0}
+.act .field{min-width:0}
+.act .keysrow{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.act .keysrow>.chip{align-self:flex-end}
+.media .card{padding:10px}

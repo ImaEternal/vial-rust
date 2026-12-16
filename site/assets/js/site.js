@@ -65,7 +65,8 @@
       r.forEach(function (k) {
         var k_ = el("div", "k");
         k_.style.setProperty("--w", k[1] || 1);
-        if (k[0] === null) { k_.classList.add("gap"); row.appendChild(k_); return; }
+        if (k[0] === null) { k_.classList.add("gap", "xtra"); row.appendChild(k_); return; }
+        if (k[0] === "Vol +" || k[0] === "Vol -" || k[0] === "RCtrl") k_.classList.add("xtra");
         var face = el("i");
         k_.appendChild(face);
         if (opts.click) k_.classList.add("click");
@@ -106,6 +107,7 @@
 
   function frame(host, page, notice, opts) {
     opts = opts || {};
+    if (opts.side === undefined) opts.side = host.id === "hero-app";
     host.innerHTML = "";
     var win = el("div", "win");
     win.appendChild(el("div", "tb", ICON("logo", "fill logo") + "<b>Vial</b><em>Demo 65%</em><span class=\"grow\"></span><span class=\"chip match\">" + ICON("sun") + "Match system</span><span class=\"wc\">" + ICON("minus") + "</span><span class=\"wc\">" + ICON("x") + "</span>"));
@@ -255,6 +257,7 @@
     function tool(icon, text, fn) {
       var b = el("button", "chip", ICON(icon) + "<span>" + text + "</span>");
       b.type = "button";
+      b.setAttribute("aria-label", text);
       b.addEventListener("click", function () { fn(b); });
       tools.appendChild(b);
     }
