@@ -87,6 +87,12 @@ On Windows, closing the window sends Vial to the system tray. Click the tray ico
 
 Boards that run plain VIA firmware work through layout profiles. A profile is a JSON file, either built in (the `profiles/` folder) or in your own `Vial/profiles` folder. See [profiles/README.md](profiles/README.md) to add one.
 
+### XAP keyboards
+
+Boards running QMK's experimental XAP firmware show up in the device list with "(XAP)" after the name. Vial reads the layout from the board itself, so no profile is needed. You can view and change keys. Writes need the board unlocked: hold the unlock keys when asked, then try again.
+
+XAP never made it into main QMK, so very few boards use it. Only keymaps work for now, with no macros or lighting. It is tested against a mock board, not real hardware.
+
 ### Everything else
 
 Keymap, macros (with key recording), tap dance, combos, key overrides, alt repeat, QMK settings, lighting (VialRGB, underglow, backlight), unlock and lock, `.vil` save and load, a printable PDF of every layer, layout options, and an `Any` box that accepts typed keycodes such as `LCTL(KC_C)` or `MO(1)`.
@@ -105,6 +111,7 @@ Vial checks the latest GitHub release each time it starts. You can turn that off
 | KeyPeek overlay, tray menu | typing overlay and close-to-tray checked; not yet tried with KeyPeek firmware or the tray menu |
 | QMK Toolbox | flashing checked on an ATmega32U4 DFU board; other bootloaders only have unit-tested flash plans |
 | VIA-only keyboards | unit-tested with a mock board; not yet tried on hardware |
+| XAP keyboards | unit-tested with a mock board; not yet tried on hardware |
 | Windows installer and updater | working |
 | Linux build, installer and updater | built by CI; not yet run on a real Linux desktop (no glass backdrop there, and icons are plain symbols) |
 
