@@ -285,6 +285,22 @@ pub struct Extras {
     pub unlocked: bool,
     pub caps_word: bool,
     pub layer_lock: bool,
+    pub support: Vec<(&'static str, Support)>,
+    pub custom_keys: Vec<CustomKey>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomKey {
+    pub code: u16,
+    pub label: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Support {
+    Ready,
+    Absent,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -315,31 +331,84 @@ impl Keyboard {
         Ok(())
     }
 
-    pub(crate) fn load_extras(&mut self) -> Result<()> {
+    pub(crate) fn load_extras(&mut self) {
         let vp = self.vial_protocol;
-        if vp >= 4 {
-            let r = self.send(&[PREFIX, DYNAMIC, 0x00])?;
-            let (td, cb, ov, ar) = (r[0] as usize, r[1] as usize, r[2] as usize, r[3] as usize);
-            self.ex.caps_word = r[31] & 1 != 0;
-            self.ex.layer_lock = r[31] & 2 != 0;
-            for i in 0..td {
-                let r = self.dynamic_get(0x01, i)?;
-                self.ex.tap_dance.push(TapDance { on_tap: le16(&r[1..]), on_hold: le16(&r[3..]), on_double_tap: le16(&r[5..]), on_tap_hold: le16(&r[7..]), term: le16(&r[9..]) });
+        self.load_custom_keys();
+        self.probe("dynamic entries", vp >= 4, Self::load_dynamic);
+        self.probe("macros", true, Self::load_macros);
+        self.probe("QMK settings", vp >= 4, Self::load_settings);
+        self.probe("lighting", true, Self::load_lighting);
+        self.ex.unlocked = vp < 0;
+        self.probe("unlock", vp >= 0, Self::load_unlock);
+    }
+
+    fn load_custom_keys(&mut self) {
+        let base: u16 = if self.vial_protocol >= 6 { 0x7E00 } else { 0x5F80 };
+        let list = self.definition["customKeycodes"].as_array().cloned().unwrap_or_default();
+        self.ex.custom_keys = list
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let fallback = format!("USER{i:02}");
+                let text = |f: &str| k[f].as_str().filter(|t| !t.is_empty()).map(str::to_owned);
+                let label = text("shortName").or_else(|| text("name")).unwrap_or_else(|| fallback.clone());
+                CustomKey { code: base + i as u16, title: text("title").or_else(|| text("name")).unwrap_or(fallback), label }
+            })
+            .collect();
+    }
+
+    fn probe(&mut self, name: &'static str, wanted: bool, load: fn(&mut Self) -> Result<()>) {
+        let state = if !wanted {
+            Support::Absent
+        } else {
+            match load(self) {
+                Ok(()) => Support::Ready,
+                Err(e) => Support::Failed(e.to_string()),
             }
-            for i in 0..cb {
-                let r = self.dynamic_get(0x03, i)?;
-                self.ex.combos.push(Combo { keys: [le16(&r[1..]), le16(&r[3..]), le16(&r[5..]), le16(&r[7..])], output: le16(&r[9..]) });
-            }
-            for i in 0..ov {
-                let r = self.dynamic_get(0x05, i)?;
-                self.ex.overrides.push(KeyOverride { trigger: le16(&r[1..]), replacement: le16(&r[3..]), layers: le16(&r[5..]), trigger_mods: r[7], negative_mods: r[8], suppressed_mods: r[9], options: r[10] });
-            }
-            for i in 0..ar {
-                let r = self.dynamic_get(0x07, i)?;
-                self.ex.alt_repeat.push(AltRepeat { keycode: le16(&r[1..]), alt_keycode: le16(&r[3..]), allowed_mods: r[5], options: r[6] });
+        };
+        if !matches!(state, Support::Ready) {
+            match name {
+                "dynamic entries" => (self.ex.tap_dance, self.ex.combos, self.ex.overrides, self.ex.alt_repeat) = Default::default(),
+                "macros" => (self.ex.macros, self.ex.macro_memory) = Default::default(),
+                "QMK settings" => (self.ex.supported_settings, self.ex.settings) = Default::default(),
+                "lighting" => self.ex.lighting = Lighting::default(),
+                _ => {}
             }
         }
+        self.ex.support.push((name, state));
+    }
 
+    fn load_unlock(&mut self) -> Result<()> {
+        self.ex.unlocked = self.unlock_status()?.unlocked;
+        Ok(())
+    }
+
+    fn load_dynamic(&mut self) -> Result<()> {
+        let r = self.send(&[PREFIX, DYNAMIC, 0x00])?;
+        let (td, cb, ov, ar) = (r[0] as usize, r[1] as usize, r[2] as usize, r[3] as usize);
+        self.ex.caps_word = r[31] & 1 != 0;
+        self.ex.layer_lock = r[31] & 2 != 0;
+        for i in 0..td {
+            let r = self.dynamic_get(0x01, i)?;
+            self.ex.tap_dance.push(TapDance { on_tap: le16(&r[1..]), on_hold: le16(&r[3..]), on_double_tap: le16(&r[5..]), on_tap_hold: le16(&r[7..]), term: le16(&r[9..]) });
+        }
+        for i in 0..cb {
+            let r = self.dynamic_get(0x03, i)?;
+            self.ex.combos.push(Combo { keys: [le16(&r[1..]), le16(&r[3..]), le16(&r[5..]), le16(&r[7..])], output: le16(&r[9..]) });
+        }
+        for i in 0..ov {
+            let r = self.dynamic_get(0x05, i)?;
+            self.ex.overrides.push(KeyOverride { trigger: le16(&r[1..]), replacement: le16(&r[3..]), layers: le16(&r[5..]), trigger_mods: r[7], negative_mods: r[8], suppressed_mods: r[9], options: r[10] });
+        }
+        for i in 0..ar {
+            let r = self.dynamic_get(0x07, i)?;
+            self.ex.alt_repeat.push(AltRepeat { keycode: le16(&r[1..]), alt_keycode: le16(&r[3..]), allowed_mods: r[5], options: r[6] });
+        }
+        Ok(())
+    }
+
+    fn load_macros(&mut self) -> Result<()> {
+        let vp = self.vial_protocol;
         let count = self.send(&[0x0C])?[1] as usize;
         let size = u16::from_be_bytes([self.send(&[0x0D])?[1], self.send(&[0x0D])?[2]]) as usize;
         self.ex.macro_memory = size;
@@ -355,37 +424,36 @@ impl Keyboard {
         let mut parts: Vec<&[u8]> = raw.split(|&b| b == 0).collect();
         parts.resize(count, &[]);
         self.ex.macros = parts.into_iter().take(count).map(|p| macro_deserialize(p, vp)).collect();
+        Ok(())
+    }
 
-        if vp >= 4 {
-            let mut cur = 0u16;
-            while cur != 0xFFFF {
-                let r = self.send(&[PREFIX, 0x09, cur as u8, (cur >> 8) as u8])?;
-                let before = cur;
-                for c in r.chunks_exact(2) {
-                    let q = le16(c);
-                    cur = cur.max(q);
-                    if q != 0xFFFF {
-                        self.ex.supported_settings.insert(q);
-                    }
-                }
-                if cur == before {
-                    break;
+    fn load_settings(&mut self) -> Result<()> {
+        let mut cur = 0u16;
+        while cur != 0xFFFF {
+            let r = self.send(&[PREFIX, 0x09, cur as u8, (cur >> 8) as u8])?;
+            let before = cur;
+            for c in r.chunks_exact(2) {
+                let q = le16(c);
+                cur = cur.max(q);
+                if q != 0xFFFF {
+                    self.ex.supported_settings.insert(q);
                 }
             }
-            let known: BTreeSet<u16> = setting_tabs().iter().flat_map(|t| t.fields.iter().map(|f| f.qsid)).collect();
-            for q in self.ex.supported_settings.clone().into_iter().filter(|q| known.contains(q)) {
-                let r = self.send(&[PREFIX, 0x0A, q as u8, (q >> 8) as u8])?;
-                if r[0] == 0 {
-                    let mut v = 0u32;
-                    for (n, b) in r[1..1 + setting_width(q).min(4)].iter().enumerate() {
-                        v |= u32::from(*b) << (8 * n);
-                    }
-                    self.ex.settings.insert(q, v);
-                }
+            if cur == before {
+                break;
             }
         }
-        self.load_lighting()?;
-        self.ex.unlocked = vp < 0 || self.unlock_status()?.unlocked;
+        let known: BTreeSet<u16> = setting_tabs().iter().flat_map(|t| t.fields.iter().map(|f| f.qsid)).collect();
+        for q in self.ex.supported_settings.clone().into_iter().filter(|q| known.contains(q)) {
+            let r = self.send(&[PREFIX, 0x0A, q as u8, (q >> 8) as u8])?;
+            if r[0] == 0 {
+                let mut v = 0u32;
+                for (n, b) in r[1..1 + setting_width(q).min(4)].iter().enumerate() {
+                    v |= u32::from(*b) << (8 * n);
+                }
+                self.ex.settings.insert(q, v);
+            }
+        }
         Ok(())
     }
 
@@ -405,7 +473,7 @@ impl Keyboard {
         }
         if l.vialrgb {
             let r = self.send(&[0x08, 0x40])?;
-            l.rgb_max_brightness = r[4];
+            l.rgb_max_brightness = if r[4] == 0 { 255 } else { r[4] };
             l.rgb_effects.push(0);
             let mut max = 0u16;
             while max < 0xFFFF {
@@ -553,6 +621,7 @@ impl Keyboard {
 
     pub fn set_vialrgb(&mut self, mode: u16, speed: u8, hsv: (u8, u8, u8)) -> Result<()> {
         let l = &mut self.ex.lighting;
+        let hsv = (hsv.0, hsv.1, hsv.2.min(l.rgb_max_brightness));
         (l.rgb_mode, l.rgb_speed, l.rgb_hsv) = (mode, speed, hsv);
         self.light(&[0x07, 0x41, mode as u8, (mode >> 8) as u8, speed, hsv.0, hsv.1, hsv.2])
     }

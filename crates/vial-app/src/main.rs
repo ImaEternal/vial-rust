@@ -168,6 +168,13 @@ impl View {
         keycodes::proto(self.vial_protocol)
     }
 
+    pub fn label(&self, code: u16) -> String {
+        match self.ex.custom_keys.iter().find(|k| k.code == code) {
+            Some(k) => k.label.clone(),
+            None => self.proto().label(code),
+        }
+    }
+
     fn of(kb: &Keyboard) -> Self {
         Self { name: kb.name.clone(), keys: kb.keys.clone(), placed: kb.placed(), snap: kb.snap.clone(), layers: kb.layers, vial_protocol: kb.vial_protocol, labels: kb.layout_labels.clone(), demo: kb.demo, ex: kb.ex.clone() }
     }
@@ -462,7 +469,7 @@ impl VialApp {
                     .spawn(async {
                         let profiles = profiles();
                         hidapi::HidApi::new()
-                            .map(|a| vial_core::enumerate(&a).into_iter().filter(|d| d.is_vial || profiles.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).collect::<Vec<_>>())
+                            .map(|a| vial_core::enumerate(&a).into_iter().filter(|d| d.is_vial || d.xap || profiles.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).collect::<Vec<_>>())
                             .unwrap_or_default()
                     })
                     .await;
@@ -635,7 +642,7 @@ impl VialApp {
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
-            let found = (!info.is_vial).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info.vendor_id, info.product_id))).flatten();
+            let found = (!info.is_vial && !info.xap).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info.vendor_id, info.product_id))).flatten();
             match found {
                 Some(p) => vial_core::open_profile(&api, &info, &p),
                 None => vial_core::open(&api, &info),
@@ -652,7 +659,12 @@ impl VialApp {
                         s.use_keyboard(kb);
                         s.device = Some(device);
                         s.sync_peek(cx);
-                        s.say(Kind::Ok, format!("Connected to {name}."));
+                        let missing: Vec<&str> = s.view.as_ref().map(|v| v.ex.support.iter().filter(|(_, st)| matches!(st, vial_core::Support::Failed(_))).map(|(n, _)| *n).collect()).unwrap_or_default();
+                        if missing.is_empty() {
+                            s.say(Kind::Ok, format!("Connected to {name}."));
+                        } else {
+                            s.say(Kind::Info, format!("Connected to {name}. Could not read: {}.", missing.join(", ")));
+                        }
                     }
                     Err(e) => s.say(Kind::Err, format!("Could not open the keyboard ({e}). Unplug it, plug it back in and try again.")),
                 }
@@ -853,7 +865,7 @@ impl VialApp {
 
 
     pub fn assign_raw(&mut self, code: u16, cx: &mut Context<Self>) {
-        let label = self.view.as_ref().map(|v| v.proto().label(code)).unwrap_or_default();
+        let label = self.view.as_ref().map(|v| v.label(code)).unwrap_or_default();
         let locked_reset = code == vial_core::RESET_KEYCODE && self.view.as_ref().is_some_and(|v| !v.ex.unlocked);
         if locked_reset {
             self.say(Kind::Warn, "The bootloader key needs your keyboard unlocked first. Use Unlock in the left panel.");
@@ -982,7 +994,7 @@ impl VialApp {
                     .iter()
                     .map(|p| {
                         let k = &v.keys[p.key];
-                        pdf::KeyBox { x: k.x + p.shift.0, y: k.y + p.shift.1, w: k.w, h: k.h, label: self.settings.lang.relabel(v.snap.keycode(l, k)).unwrap_or_else(|| v.proto().label(v.snap.keycode(l, k))) }
+                        pdf::KeyBox { x: k.x + p.shift.0, y: k.y + p.shift.1, w: k.w, h: k.h, label: self.settings.lang.relabel(v.snap.keycode(l, k)).unwrap_or_else(|| v.label(v.snap.keycode(l, k))) }
                     })
                     .collect()
             })
@@ -1061,7 +1073,7 @@ impl VialApp {
         let locked = self.view.as_ref().is_some_and(|v| !v.demo && !v.ex.unlocked);
         let (i, text): (&'static str, String) = match self.page {
             Page::Keymap => match (self.sel, &self.view) {
-                (Some((l, k)), Some(v)) => (ic::CURSOR, format!("Now pick what this key should do from the list below. It sends {} right now.", v.proto().label(v.snap.keycode(l, &v.keys[k])))),
+                (Some((l, k)), Some(v)) => (ic::CURSOR, format!("Now pick what this key should do from the list below. It sends {} right now.", v.label(v.snap.keycode(l, &v.keys[k])))),
                 _ if demo => (ic::INFO, "Showing the demo keyboard. Plug in a Vial keyboard to edit a real one. Click any key to try it.".into()),
                 _ => (ic::CURSOR, "Click the key you want to change.".into()),
             },
@@ -1314,6 +1326,10 @@ impl VialApp {
         if let (Some((m, ai)), Some(d)) = (self.editing_text, self.draft.as_mut()) {
             if let Some(MacroAction::Text(t)) = d.get_mut(m).and_then(|x| x.get_mut(ai)) {
                 match k {
+                    "v" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
+                        let clip = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+                        t.extend(clip.chars().filter(|c| !c.is_control()));
+                    }
                     "backspace" => {
                         t.pop();
                     }
@@ -1404,7 +1420,7 @@ impl Render for VialApp {
         let label_prims = |f: &Face, v: &View, sel: bool, engr: Option<f32>| -> Vec<Prim> {
             let (Some(l), Some((layer, ki))) = (&f.label, f.hit) else { return vec![] };
             let code = v.snap.keycode(layer, &v.keys[ki]);
-            let mut text = self.settings.lang.relabel(code).unwrap_or_else(|| v.proto().label(code));
+            let mut text = self.settings.lang.relabel(code).unwrap_or_else(|| v.label(code));
             if self.settings.show_hex && !text.is_empty() {
                 text = format!("{text} {code:04X}");
             }
@@ -1868,6 +1884,9 @@ impl VialApp {
         let mut all: Vec<(&'static str, &'static str)> = keycodes::GROUPS.to_vec();
         all.push(("macro", "Macros"));
         all.push(("td", "Tap Dance"));
+        if self.view.as_ref().is_some_and(|v| !v.ex.custom_keys.is_empty()) {
+            all.push(("custom", "Custom"));
+        }
         all.push(("any", "Any"));
         all.push(("usecase", "Use cases"));
         for (id, name) in all {
@@ -1880,6 +1899,7 @@ impl VialApp {
         let entries: Vec<(u16, String)> = match self.group {
             "layers" => proto.layer_keys(layers),
             "macro" => (0..ex.map_or(0, |e| e.macros.len().min(128)) as u16).map(|i| (proto.macro_ + i, format!("M{i}"))).collect(),
+            "custom" => ex.map(|e| e.custom_keys.iter().map(|k| (k.code, k.label.clone())).collect()).unwrap_or_default(),
             "td" => (0..ex.map_or(0, |e| e.tap_dance.len()) as u16).map(|i| (proto.td + i, format!("TD({i})"))).collect(),
             g => proto.in_group(g).filter(|k| !k.masked).map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") })).collect(),
         };
@@ -1938,7 +1958,7 @@ impl VialApp {
                     .items_center()
                     .gap_3()
                     .child(div().text_sm().text_color(rgba(t.text())).child(match parsed {
-                        Some(c) => format!("Sends {} (0x{c:04X})", proto.label(c)),
+                        Some(c) => format!("Sends {} (0x{c:04X})", self.view.as_ref().map_or_else(|| proto.label(c), |v| v.label(c))),
                         None if self.any_text.is_empty() => String::new(),
                         None => "Not a keycode Vial knows yet".to_owned(),
                     }))

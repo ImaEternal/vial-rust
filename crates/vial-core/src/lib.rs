@@ -6,6 +6,7 @@ mod keycodes_gen;
 pub mod kle;
 pub mod peek;
 mod profile;
+pub mod xap;
 pub use profile::{Profile, builtin_profiles};
 mod features;
 pub use features::*;
@@ -89,23 +90,43 @@ pub struct DeviceInfo {
     pub product_id: u16,
     pub title: String,
     pub is_vial: bool,
+    pub xap: bool,
 }
 
 pub fn enumerate(api: &hidapi::HidApi) -> Vec<DeviceInfo> {
     api.device_list()
-        .filter(|d| d.usage_page() == USAGE_PAGE && d.usage() == USAGE)
-        .map(|d| DeviceInfo {
-            path: d.path().to_owned(),
-            vendor_id: d.vendor_id(),
-            product_id: d.product_id(),
-            title: format!("{} {}", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("")).trim().to_owned(),
-            is_vial: d.serial_number().is_some_and(|s| s.contains(VIAL_SERIAL_MAGIC)),
+        .filter_map(|d| {
+            let xap = d.usage_page() == xap::USAGE_PAGE && d.usage() == xap::USAGE;
+            if !xap && !(d.usage_page() == USAGE_PAGE && d.usage() == USAGE) {
+                return None;
+            }
+            let product = format!("{} {}", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("")).trim().to_owned();
+            Some(DeviceInfo {
+                path: d.path().to_owned(),
+                vendor_id: d.vendor_id(),
+                product_id: d.product_id(),
+                title: if xap { format!("{product} (XAP)") } else { product },
+                is_vial: !xap && d.serial_number().is_some_and(|s| s.contains(VIAL_SERIAL_MAGIC)),
+                xap,
+            })
         })
         .collect()
 }
 
 pub fn open(api: &hidapi::HidApi, info: &DeviceInfo) -> Result<Keyboard> {
+    if info.xap {
+        return open_xap(api, info);
+    }
     Keyboard::load(HidTransport(api.open_path(&info.path)?))
+}
+
+fn open_xap(api: &hidapi::HidApi, info: &DeviceInfo) -> Result<Keyboard> {
+    let mut x = xap::Xap::new(xap::HidWire(api.open_path(&info.path)?));
+    x.version()?;
+    let blob = x.config_blob()?;
+    let text = xap::gunzip(&blob).unwrap_or(blob);
+    let json: serde_json::Value = serde_json::from_slice(&text).map_err(|e| Error::Definition(e.to_string()))?;
+    Keyboard::load_xap(x, xap::board_from_info(&json)?)
 }
 
 pub fn open_profile(api: &hidapi::HidApi, info: &DeviceInfo, profile: &Profile) -> Result<Keyboard> {
@@ -232,12 +253,15 @@ impl Keyboard {
         Self::finish(Self::from_definition(dev, definition, via_protocol, -1, 0)?)
     }
 
+    pub fn load_xap<W: xap::Wire + Send + 'static>(x: xap::Xap<W>, board: xap::Board) -> Result<Self> {
+        let dev: Box<dyn Transport + Send> = Box::new(xap::ViaOverXap { xap: x, rows: board.rows, cols: board.cols });
+        Self::finish(Self::from_keys(dev, board.definition, board.keys, board.rows, board.cols, 9, -1, 0)?)
+    }
+
     fn finish(mut kb: Self) -> Result<Self> {
         kb.layers = kb.send(&[CMD_VIA_GET_LAYER_COUNT])?[1] as usize;
         kb.reload_keymap()?;
-        if let Err(e) = kb.load_extras() {
-            eprintln!("vial: optional features unavailable: {e}");
-        }
+        kb.load_extras();
         Ok(kb)
     }
 
@@ -253,6 +277,10 @@ impl Keyboard {
         };
         let (rows, cols) = (dim("rows")?, dim("cols")?);
         let keys = kle::parse(&definition["layouts"]["keymap"], rows, cols).map_err(Error::Definition)?;
+        Self::from_keys(dev, definition, keys, rows, cols, via_protocol, vial_protocol, keyboard_id)
+    }
+
+    fn from_keys(dev: Box<dyn Transport + Send>, definition: serde_json::Value, keys: Vec<Key>, rows: usize, cols: usize, via_protocol: i32, vial_protocol: i32, keyboard_id: u64) -> Result<Self> {
         let layout_labels = definition["layouts"]["labels"]
             .as_array()
             .map(|a| {
@@ -475,6 +503,29 @@ mod tests {
         let a = Profile::parse(&j("FEED", "0x7539")).unwrap();
         assert_eq!((a.vendor_id, a.product_id), (0xFEED, 0x7539));
         assert!(Profile::parse(&j("zz", "1")).is_err());
+    }
+
+    #[test]
+    fn one_broken_feature_does_not_hide_the_rest() {
+        struct Flaky;
+        impl Transport for Flaky {
+            fn exchange(&mut self, m: &[u8]) -> Result<[u8; MSG_LEN]> {
+                if m[0] == 0x0C {
+                    return Err(Error::NoResponse);
+                }
+                let mut r = [0u8; MSG_LEN];
+                r[1] = 4;
+                r[2] = 9;
+                Ok(r)
+            }
+        }
+        let p = builtin_profiles().into_iter().next().unwrap();
+        let kb = Keyboard::load_profile(Flaky, p.definition).unwrap();
+        let get = |n: &str| kb.ex.support.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone());
+        assert!(matches!(get("macros"), Some(Support::Failed(_))));
+        assert_eq!(get("lighting"), Some(Support::Ready));
+        assert_eq!(get("dynamic entries"), Some(Support::Absent));
+        assert!(kb.ex.macros.is_empty());
     }
 
     #[test]

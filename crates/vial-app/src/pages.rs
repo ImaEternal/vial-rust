@@ -87,8 +87,7 @@ impl VialApp {
         let Some(v) = self.view.as_ref().filter(|v| !v.ex.tap_dance.is_empty()) else { return self.unsupported(r, "Tap dance") };
         let i = self.entry.min(v.ex.tap_dance.len() - 1);
         let e = v.ex.tap_dance[i];
-        let p = v.proto();
-        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, p.label(code), self.slot == Slot::Td(i, f)).id(("tds", f as usize)), cx, move |s, _| s.slot = Slot::Td(i, f));
+        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, v.label(code), self.slot == Slot::Td(i, f)).id(("tds", f as usize)), cx, move |s, _| s.slot = Slot::Td(i, f));
         shell(r)
             .child(self.entry_list(cx, "Tap dance", v.ex.tap_dance.len(), |i| Slot::Td(i, 0)))
             .child(
@@ -118,8 +117,7 @@ impl VialApp {
         let Some(v) = self.view.as_ref().filter(|v| !v.ex.combos.is_empty()) else { return self.unsupported(r, "Combos") };
         let i = self.entry.min(v.ex.combos.len() - 1);
         let e = v.ex.combos[i];
-        let p = v.proto();
-        let sl = |cx: &mut Context<Self>, f: u8, cap: String, code: u16| tap(slot_box(t, cap, p.label(code), self.slot == Slot::Combo(i, f)).id(("cbs", f as usize)), cx, move |s, _| s.slot = Slot::Combo(i, f));
+        let sl = |cx: &mut Context<Self>, f: u8, cap: String, code: u16| tap(slot_box(t, cap, v.label(code), self.slot == Slot::Combo(i, f)).id(("cbs", f as usize)), cx, move |s, _| s.slot = Slot::Combo(i, f));
         let mut inputs = div().flex().flex_wrap().items_end().gap_3();
         for f in 0..4u8 {
             inputs = inputs.child(sl(cx, f, format!("Key {}", f + 1), e.keys[f as usize]));
@@ -152,8 +150,7 @@ impl VialApp {
         let Some(v) = self.view.as_ref().filter(|v| !v.ex.overrides.is_empty()) else { return self.unsupported(r, "Key overrides") };
         let i = self.entry.min(v.ex.overrides.len() - 1);
         let e = v.ex.overrides[i];
-        let p = v.proto();
-        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, p.label(code), self.slot == Slot::Ko(i, f)).id(("kos", f as usize)), cx, move |s, _| s.slot = Slot::Ko(i, f));
+        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, v.label(code), self.slot == Slot::Ko(i, f)).id(("kos", f as usize)), cx, move |s, _| s.slot = Slot::Ko(i, f));
         let opt = |cx: &mut Context<Self>, label: &'static str, bit: u8| tap(toggle(t, label, e.options & bit != 0).id(("koo", bit as usize)), cx, move |s, cx| s.upd_ko(cx, i, |e| e.options ^= bit));
         let mut layers = div().flex().flex_wrap().gap_1();
         for l in 0..v.layers.min(16) {
@@ -194,8 +191,7 @@ impl VialApp {
         let Some(v) = self.view.as_ref().filter(|v| !v.ex.alt_repeat.is_empty()) else { return self.unsupported(r, "Alt Repeat") };
         let i = self.entry.min(v.ex.alt_repeat.len() - 1);
         let e = v.ex.alt_repeat[i];
-        let p = v.proto();
-        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, p.label(code), self.slot == Slot::Ar(i, f)).id(("ars", f as usize)), cx, move |s, _| s.slot = Slot::Ar(i, f));
+        let sl = |cx: &mut Context<Self>, f: u8, cap: &'static str, code: u16| tap(slot_box(t, cap, v.label(code), self.slot == Slot::Ar(i, f)).id(("ars", f as usize)), cx, move |s, _| s.slot = Slot::Ar(i, f));
         let opt = |cx: &mut Context<Self>, label: &'static str, bit: u8| tap(toggle(t, label, e.options & bit != 0).id(("aro", bit as usize)), cx, move |s, cx| s.upd_ar(cx, i, |e| e.options ^= bit));
         shell(r)
             .child(self.entry_list(cx, "Alt repeat", v.ex.alt_repeat.len(), |i| Slot::Ar(i, 0)))
@@ -228,7 +224,6 @@ impl VialApp {
             return self.unsupported(r, "Macros");
         }
         let m = self.entry.min(draft.len() - 1);
-        let p = v.proto();
         let used: usize = draft.iter().map(|d| vial_core::macro_serialize(d, v.vial_protocol).len() + 1).sum();
         let total = v.ex.macro_memory;
         let over = used > total;
@@ -267,7 +262,7 @@ impl VialApp {
                 MacroAction::Tap(k) | MacroAction::Down(k) | MacroAction::Up(k) => {
                     let mut row = div().flex().flex_wrap().items_end().gap_2().flex_1();
                     for (ki, code) in k.iter().enumerate() {
-                        row = row.child(tap(slot_box(t, format!("Key {}", ki + 1), p.label(*code), self.slot == Slot::Macro(m, ai, ki)).id(("mk", ai * 100 + ki)), cx, move |s, _| {
+                        row = row.child(tap(slot_box(t, format!("Key {}", ki + 1), v.label(*code), self.slot == Slot::Macro(m, ai, ki)).id(("mk", ai * 100 + ki)), cx, move |s, _| {
                             s.slot = Slot::Macro(m, ai, ki);
                             s.editing_text = None;
                         }));
@@ -344,7 +339,14 @@ impl VialApp {
                 )
                 .child(div().h(px(6.0)).w_full().rounded_full().bg(rgba(t.panel_hover())).child(div().h_full().w(relative((used as f32 / total.max(1) as f32).min(1.0))).rounded_full().bg(if over { rgba(0xFF5C5CFF) } else { rgba(t.text()) })))
                 .child(rows)
-                .child(div().flex().flex_wrap().gap_2().child(add(cx, ic::TEXT, "Text", 0, || MacroAction::Text(String::new()))).child(add(cx, ic::KEYBOARD, "Tap keys", 1, || MacroAction::Tap(vec![]))).child(add(cx, ic::KEYBOARD, "Hold down", 2, || MacroAction::Down(vec![]))).child(add(cx, ic::KEYBOARD, "Release", 3, || MacroAction::Up(vec![]))).child(add(cx, ic::CLOCK, "Wait", 4, || MacroAction::Delay(100))).child(tap(chip(t, Some(ic::RECORD), if self.recording { "Stop recording" } else { "Record keys" }, self.recording).id("mrec"), cx, |s, _| {
+                .child(div().flex().flex_wrap().gap_2().child(add(cx, ic::TEXT, "Text", 0, || MacroAction::Text(String::new()))).child(add(cx, ic::KEYBOARD, "Tap keys", 1, || MacroAction::Tap(vec![]))).child(add(cx, ic::KEYBOARD, "Hold down", 2, || MacroAction::Down(vec![]))).child(add(cx, ic::KEYBOARD, "Release", 3, || MacroAction::Up(vec![]))).child(add(cx, ic::CLOCK, "Wait", 4, || MacroAction::Delay(100))).child(tap(chip(t, Some(ic::PASTE), "Paste as text", false).id("mpaste"), cx, |s, cx| {
+                    let text: String = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default().chars().filter(|c| !c.is_control()).collect();
+                    if text.is_empty() {
+                        s.say(crate::Kind::Info, "Nothing to paste. Copy some text first.");
+                    } else {
+                        s.edit_draft(|d| d.push(MacroAction::Text(text)));
+                    }
+                })).child(tap(chip(t, Some(ic::RECORD), if self.recording { "Stop recording" } else { "Record keys" }, self.recording).id("mrec"), cx, |s, _| {
                     s.recording = !s.recording;
                     s.editing_text = None;
                     if s.recording {
@@ -439,15 +441,15 @@ impl VialApp {
         let t = self.theme;
         let Some(v) = self.view.as_ref().filter(|v| v.ex.lighting.any()) else { return self.unsupported(r, "Lighting") };
         let l = v.ex.lighting.clone();
-        let stepper = |cx: &mut Context<Self>, id: &'static str, label: &'static str, val: u8, step: i32, f: fn(&mut VialApp, &mut Context<VialApp>, u8)| {
+        let stepper = |cx: &mut Context<Self>, id: &'static str, label: &'static str, val: u8, step: i32, max: u8, f: fn(&mut VialApp, &mut Context<VialApp>, u8)| {
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .child(div().w(px(130.0)).text_sm().text_color(rgba(t.text())).child(label))
-                .child(tap(round_btn(t, "−").id((id, 0usize)), cx, move |s, cx| f(s, cx, (i32::from(val) - step).clamp(0, 255) as u8)))
-                .child(div().w(px(110.0)).h(px(8.0)).rounded_full().bg(rgba(t.panel_hover())).child(div().h_full().w(relative(f32::from(val) / 255.0)).rounded_full().bg(rgba(t.text()))))
-                .child(tap(round_btn(t, "+").id((id, 1usize)), cx, move |s, cx| f(s, cx, (i32::from(val) + step).clamp(0, 255) as u8)))
+                .child(tap(round_btn(t, "−").id((id, 0usize)), cx, move |s, cx| f(s, cx, (i32::from(val) - step).clamp(0, i32::from(max)) as u8)))
+                .child(div().w(px(110.0)).h(px(8.0)).rounded_full().bg(rgba(t.panel_hover())).child(div().h_full().w(relative((f32::from(val) / f32::from(max.max(1))).min(1.0))).rounded_full().bg(rgba(t.text()))))
+                .child(tap(round_btn(t, "+").id((id, 1usize)), cx, move |s, cx| f(s, cx, (i32::from(val) + step).clamp(0, i32::from(max)) as u8)))
                 .child(div().w(px(40.0)).text_sm().text_color(rgba(t.muted())).child(format!("{val}")))
         };
         let swatches = |cx: &mut Context<Self>, id: &'static str, cur: u8, sat: u8, f: fn(&mut VialApp, &mut Context<VialApp>, u8)| {
@@ -470,9 +472,9 @@ impl VialApp {
             body = body
                 .child(ui::caption(t, "EFFECT"))
                 .child(effects)
-                .child(stepper(cx, "vbright", "Brightness", l.rgb_hsv.2, 16, |s, cx, n| s.upd_vialrgb(cx, move |_, _, hsv| hsv.2 = n)))
-                .child(stepper(cx, "vspeed", "Speed", l.rgb_speed, 16, |s, cx, n| s.upd_vialrgb(cx, move |_, sp, _| *sp = n)))
-                .child(stepper(cx, "vsat", "Colour strength", l.rgb_hsv.1, 16, |s, cx, n| s.upd_vialrgb(cx, move |_, _, hsv| hsv.1 = n)))
+                .child(stepper(cx, "vbright", "Brightness", l.rgb_hsv.2.min(l.rgb_max_brightness), 16, l.rgb_max_brightness, |s, cx, n| s.upd_vialrgb(cx, move |_, _, hsv| hsv.2 = n)))
+                .child(stepper(cx, "vspeed", "Speed", l.rgb_speed, 16, 255, |s, cx, n| s.upd_vialrgb(cx, move |_, sp, _| *sp = n)))
+                .child(stepper(cx, "vsat", "Colour strength", l.rgb_hsv.1, 16, 255, |s, cx, n| s.upd_vialrgb(cx, move |_, _, hsv| hsv.1 = n)))
                 .child(swatches(cx, "vhue", l.rgb_hsv.0, l.rgb_hsv.1, |s, cx, n| s.upd_vialrgb(cx, move |_, _, hsv| hsv.0 = n)));
         }
         if l.rgblight {
@@ -484,15 +486,15 @@ impl VialApp {
             body = body
                 .child(ui::caption(t, "UNDERGLOW"))
                 .child(effects)
-                .child(stepper(cx, "ubright", "Brightness", l.underglow_brightness, 16, |s, cx, n| s.upd_underglow(cx, move |u| u.0 = n)))
-                .child(stepper(cx, "uspeed", "Speed", l.underglow_speed, 16, |s, cx, n| s.upd_underglow(cx, move |u| u.2 = n)))
-                .child(stepper(cx, "usat", "Colour strength", l.underglow_color.1, 16, |s, cx, n| s.upd_underglow(cx, move |u| u.4 = n)))
+                .child(stepper(cx, "ubright", "Brightness", l.underglow_brightness, 16, 255, |s, cx, n| s.upd_underglow(cx, move |u| u.0 = n)))
+                .child(stepper(cx, "uspeed", "Speed", l.underglow_speed, 16, 255, |s, cx, n| s.upd_underglow(cx, move |u| u.2 = n)))
+                .child(stepper(cx, "usat", "Colour strength", l.underglow_color.1, 16, 255, |s, cx, n| s.upd_underglow(cx, move |u| u.4 = n)))
                 .child(swatches(cx, "uhue", l.underglow_color.0, l.underglow_color.1, |s, cx, n| s.upd_underglow(cx, move |u| u.3 = n)));
         }
         if l.backlight {
             body = body
                 .child(ui::caption(t, "BACKLIGHT"))
-                .child(stepper(cx, "bbright", "Brightness", l.backlight_brightness, 16, |s, cx, n| s.upd_backlight(cx, Some(n), None)))
+                .child(stepper(cx, "bbright", "Brightness", l.backlight_brightness, 16, 255, |s, cx, n| s.upd_backlight(cx, Some(n), None)))
                 .child(tap(toggle(t, "Breathing", l.backlight_effect != 0).id("bbreath"), cx, move |s, cx| s.upd_backlight(cx, None, Some(u8::from(l.backlight_effect == 0)))));
         }
         shell(r).child(

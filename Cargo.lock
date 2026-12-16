@@ -6470,7 +6470,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vial-app"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "dirs 5.0.1",
  "embed-resource",
@@ -6491,17 +6491,18 @@ dependencies = [
 
 [[package]]
 name = "vial-core"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hidapi",
  "lzma-rs",
+ "miniz_oxide 0.8.9",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "vial-installer"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "dirs 5.0.1",
  "embed-resource",
@@ -6514,7 +6515,7 @@ dependencies = [
 
 [[package]]
 name = "vial-toolbox"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hidapi",
  "nusb",

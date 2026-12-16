@@ -128,7 +128,7 @@ impl Render for PeekView {
                 let key = &v.keys[ki];
                 let (_, code) = peek::resolve(&active, |l| v.snap.keycode(l, key), 1);
                 let pressed = if st.live { matches!(key.target, Target::Matrix(r, c) if st.pressed.contains(&(r as u8, c as u8))) } else { base(v.proto(), code).is_some_and(|b| st.codes.contains(&b)) };
-                let label = app.settings.lang.relabel(code).unwrap_or_else(|| v.proto().label(code));
+                let label = app.settings.lang.relabel(code).unwrap_or_else(|| v.label(code));
                 let (x0, y0, x1, y1) = scene::bbox(&f.poly);
                 let (kw, kh) = (x1 - x0, y1 - y0);
                 let n = label.chars().count().max(1) as f32;
