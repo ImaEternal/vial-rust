@@ -342,6 +342,7 @@ details a{text-decoration:underline;text-underline-offset:3px}
 .head{margin-bottom:36px}
 .nav{padding-left:14px}
 .actions .btn:nth-child(2){display:none}
+.actions .btn:nth-child(2){display:none}
 .tb .match,.tb em{display:none}
 .main{padding:2px 10px 12px}
 .panel{padding:12px}
