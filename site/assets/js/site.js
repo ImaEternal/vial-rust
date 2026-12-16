@@ -73,7 +73,9 @@
     });
     var wrap = el("div", "kb");
     wrap.appendChild(inner);
-    host.appendChild(wrap);
+    var scroller = el("div", "kbs");
+    scroller.appendChild(wrap);
+    host.appendChild(scroller);
     return keys;
   }
 
