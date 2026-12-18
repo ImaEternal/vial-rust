@@ -1216,6 +1216,30 @@ impl VialApp {
         .detach();
     }
 
+    fn export_vial_json(&mut self, cx: &mut Context<Self>) {
+        let (Some(kb), false) = (self.kb.clone(), self.view.is_none()) else { return };
+        let name = self.view.as_ref().map(|v| v.name.replace(' ', "_")).unwrap_or_default();
+        let task = cx.background_executor().spawn(async move {
+            let text = serde_json::to_string_pretty(&kb.lock().map_err(|_| "lock".to_string())?.definition).map_err(|e| e.to_string())?;
+            let Some(path) = rfd::FileDialog::new().set_file_name(format!("{name}_vial.json")).add_filter("Vial definition", &["json"]).save_file() else { return Ok(None) };
+            std::fs::write(&path, format!("{text}\n")).map_err(|e| e.to_string())?;
+            Ok::<_, String>(Some(path))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(Some(p)) => s.say(Kind::Ok, format!("vial.json saved to {}.", p.display())),
+                    Ok(None) => {}
+                    Err(e) => s.say(Kind::Err, format!("Could not save vial.json: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn export_c(&mut self, cx: &mut Context<Self>) {
         let (Some(kb), false) = (self.kb.clone(), self.view.is_none()) else { return };
         let name = self.view.as_ref().map(|v| v.name.replace(' ', "_")).unwrap_or_default();
@@ -1970,6 +1994,7 @@ impl Render for VialApp {
                 .child(tap(chip(t, Some(ic::COPY), "Export PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
                 .child(tap(chip(t, Some(ic::COPY), "Export SVG", false).id("svg"), cx, |s, cx| s.export_svg(cx)))
                 .child(tap(chip(t, Some(ic::SAVE), "Export keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
+                .child(tap(chip(t, Some(ic::SAVE), "Export vial.json", false).id("export-vial"), cx, |s, cx| s.export_vial_json(cx)))
                     .child(if unlocked {
                         tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
                             if s.kb.is_some() {
@@ -2511,6 +2536,30 @@ pub fn window_id(_: &Window) -> isize {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--export-definition")
+        && let Some(out) = args.get(pos + 1)
+    {
+        let res = with_hid(|api| {
+            let _ = api.refresh_devices();
+            let devs = vial_core::enumerate(api);
+            let info = devs.first().ok_or_else(|| "no keyboard found".to_string())?;
+            let kb = vial_core::open(api, info).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&kb.definition).map_err(|e| e.to_string())
+        });
+        match res {
+            Ok(text) => {
+                if let Err(e) = std::fs::write(out, format!("{text}\n")) {
+                    eprintln!("export failed: {e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Err(e) => {
+                eprintln!("export failed: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     if let Some(pos) = args.iter().position(|a| a == "--export-layout")
         && let Some(out) = args.get(pos + 1)
     {

@@ -147,6 +147,38 @@ impl VialApp {
         cx.notify();
     }
 
+    fn extract_vial_from_firmware(&mut self, cx: &mut Context<Self>) {
+        let task = cx.background_executor().spawn(async move {
+            let Some(src) = rfd::FileDialog::new().set_title("Select Vial firmware (.bin, .uf2, .hex)").add_filter("Firmware", &["bin", "uf2", "hex"]).pick_file() else { return Ok(None) };
+            let raw = std::fs::read(&src).map_err(|e| e.to_string())?;
+            let def = vial_core::extract_vial_json_from_firmware(&raw).map_err(|e| e.to_string())?;
+            let text = serde_json::to_string_pretty(&def).map_err(|e| e.to_string())?;
+            let name = def["name"].as_str().unwrap_or("vial").replace(' ', "_");
+            let Some(dst) = rfd::FileDialog::new().set_file_name(format!("{name}_vial.json")).add_filter("Vial definition", &["json"]).save_file() else { return Ok(None) };
+            std::fs::write(&dst, format!("{text}\n")).map_err(|e| e.to_string())?;
+            Ok::<_, String>(Some(dst))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(Some(p)) => {
+                        s.toolbox.say(format!("Extracted vial.json to {}", p.display()));
+                        s.say(Kind::Ok, format!("Extracted vial.json to {}", p.display()));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        s.toolbox.say(format!("Extract failed: {e}"));
+                        s.say(Kind::Err, format!("Could not extract vial.json: {e}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn convert_qmk_folder(&mut self, cx: &mut Context<Self>) {
         let task = cx.background_executor().spawn(async move {
             let Some(dir) = rfd::FileDialog::new().set_title("Select QMK keyboard folder").pick_folder() else { return Ok(None) };
@@ -277,6 +309,7 @@ impl VialApp {
                         .child(tap(chip(t, Some(ic::SAVE), "Install flash tools", false).id("tb-tools"), cx, |s, cx| if !s.toolbox.flashing { s.install_tools(false, cx) }))
                         .child(tap(chip(t, Some(ic::SAVE), "Install USB drivers", false).id("tb-drivers"), cx, |s, cx| if !s.toolbox.flashing { s.install_tools(true, cx) }))
                         .child(tap(chip(t, Some(ic::OPEN), "Convert QMK -> Vial", false).id("tb-convert"), cx, |s, cx| s.convert_qmk_folder(cx)))
+                        .child(tap(chip(t, Some(ic::SAVE), "Extract vial.json", false).id("tb-extract"), cx, |s, cx| s.extract_vial_from_firmware(cx)))
                         .child(tap(chip(t, Some(ic::SYNC), "Clear log", false).id("tb-clear"), cx, |s, _| {
                             if let Ok(mut l) = s.toolbox.log.lock() {
                                 l.clear();

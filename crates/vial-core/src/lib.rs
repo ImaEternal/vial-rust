@@ -10,7 +10,7 @@ mod profile;
 pub mod qmk_convert;
 pub mod xap;
 pub use profile::{Profile, builtin_profiles};
-pub use qmk_convert::convert_qmk_dir;
+pub use qmk_convert::{convert_qmk_dir, extract_vial_json_from_firmware};
 mod features;
 pub use features::*;
 

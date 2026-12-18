@@ -169,6 +169,72 @@ pub fn convert_qmk_dir(dir: &Path) -> Result<PathBuf> {
     Ok(out_dir)
 }
 
+fn decode_uf2(raw: &[u8]) -> Option<Vec<u8>> {
+    if raw.len() < 512 || !raw.len().is_multiple_of(512) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for blk in raw.chunks_exact(512) {
+        if &blk[0..4] != b"UF2\n" {
+            return None;
+        }
+        let sz = u32::from_le_bytes(blk[16..20].try_into().ok()?) as usize;
+        let len = sz.min(476);
+        out.extend_from_slice(&blk[32..32 + len]);
+    }
+    Some(out)
+}
+
+fn decode_hex(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        let rest = l.strip_prefix(':')?;
+        if rest.len() < 10 {
+            continue;
+        }
+        let count = usize::from_str_radix(&rest[0..2], 16).ok()?;
+        let rtype = u8::from_str_radix(&rest[6..8], 16).ok()?;
+        if rtype == 0 && rest.len() >= 8 + count * 2 {
+            for i in 0..count {
+                let b = u8::from_str_radix(&rest[8 + i * 2..10 + i * 2], 16).ok()?;
+                out.push(b);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+pub fn extract_vial_json_from_firmware(raw: &[u8]) -> Result<Value> {
+    let buf = decode_uf2(raw)
+        .or_else(|| std::str::from_utf8(raw).ok().filter(|s| s.trim_start().starts_with(':')).and_then(decode_hex))
+        .unwrap_or_else(|| raw.to_vec());
+    let xz_magic = [0xFDu8, 0x37, 0x7A, 0x58, 0x5A, 0x00];
+    let try_decode = |slice: &[u8]| -> Option<Value> {
+        let mut out = Vec::new();
+        let _ = lzma_rs::xz_decompress(&mut &slice[..], &mut out);
+        if out.is_empty() {
+            let _ = lzma_rs::lzma_decompress(&mut &slice[..], &mut out);
+        }
+        if out.len() > 10 * 1024 * 1024 {
+            return None;
+        }
+        let v: Value = serde_json::from_slice(&out).ok()?;
+        (v["layouts"]["keymap"].is_array() && v["matrix"].is_object()).then_some(v)
+    };
+    for i in 0..buf.len() {
+        if buf[i..].starts_with(&xz_magic) && let Some(v) = try_decode(&buf[i..]) {
+            return Ok(v);
+        }
+    }
+    for i in 0..buf.len() {
+        if buf[i..].starts_with(&[0x5D, 0x00, 0x00]) && let Some(v) = try_decode(&buf[i..]) {
+            return Ok(v);
+        }
+    }
+    Err(Error::Definition("no compressed vial.json found in firmware".into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +269,22 @@ mod tests {
         assert_eq!((p.vendor_id, p.product_id), (0xFEED, 0x1234));
         assert!(std::fs::read_to_string(out.join("rules.mk")).unwrap().contains("VIALRGB_ENABLE = yes"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extracts_vial_json_from_binary_payload() {
+        let def = serde_json::to_vec(&json!({
+            "name": "Extracted",
+            "matrix": { "rows": 2, "cols": 2 },
+            "layouts": { "keymap": [["0,0", "0,1"]] }
+        }))
+        .unwrap();
+        let mut comp = Vec::new();
+        lzma_rs::xz_compress(&mut def.as_slice(), &mut comp).unwrap();
+        let mut fw = vec![0xAA; 64];
+        fw.extend_from_slice(&comp);
+        fw.extend_from_slice(&[0x55; 32]);
+        let v = extract_vial_json_from_firmware(&fw).unwrap();
+        assert_eq!(v["name"], "Extracted");
     }
 }

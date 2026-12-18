@@ -113,6 +113,7 @@ Open **Choose a key → Use cases** to apply ready-made layouts to the active la
 Built-in bootloader detection and flashing for Atmel DFU, QMK HID, Massdrop, STM32, APM32, GD32V, AT32, Kiibohd, WB32, Teensy, Caterina, bootloadHID, and RP2040 UF2, plus a live firmware debug console. On Windows, Vial downloads the CLI flash tools and runs QMK's USB driver installer on demand. Can be hidden in **Preferences**.
 
 - **Convert QMK -> Vial**: pick any QMK keyboard folder containing `keyboard.json` or `info.json` and Vial generates a ready-to-compile `keymaps/vial/` folder (`vial.json`, `config.h`, `rules.mk`, `keymap.c`, and `README.md`).
+- **Extract `vial.json`**: export the active keyboard's `vial.json` directly from the sidebar (`--export-definition <file>` on CLI), or extract the embedded `vial.json` offline from any `.bin`, `.uf2`, or `.hex` Vial firmware file.
 
 ![QMK Toolbox](docs/img/toolbox.png)
 
