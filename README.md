@@ -15,6 +15,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-000000?style=flat&logo=rust&logoColor=white">
   <img alt="GPUI" src="https://img.shields.io/badge/UI-GPUI-5b8cff?style=flat">
   <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-green?style=flat">
+  <a href="https://buymeacoffee.com/imaeternal"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-imaeternal-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black"></a>
 </p>
 
 <p align="center">
@@ -38,6 +39,7 @@
   - [Macros, Lighting & Advanced](#macros-lighting--advanced)
 - [Updating](#updating)
 - [Development & Architecture](#development--architecture)
+- [Support](#support)
 - [Credits](#credits)
 - [License](#license)
 
@@ -165,6 +167,10 @@ VIAL_PAYLOAD=$PWD/target/release/vial-app.exe cargo build -p vial-installer --re
 ```
 
 Requires a recent stable Rust toolchain (MSVC build tools on Windows; GTK/HID dev packages in `.github/workflows/release.yml` on Linux; Xcode CLT on macOS).
+
+## Support
+
+If Vial Rust is useful to you, you can support the project at [buymeacoffee.com/imaeternal](https://buymeacoffee.com/imaeternal).
 
 ## Credits
 
