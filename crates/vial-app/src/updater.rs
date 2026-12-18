@@ -7,7 +7,9 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(windows)]
 const ASSET: &str = "Vial-Installer.exe";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const ASSET: &str = "Vial-macOS.dmg";
+#[cfg(all(not(windows), not(target_os = "macos")))]
 const ASSET: &str = "vial-linux-x86_64.tar.gz";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +60,24 @@ pub fn download(rel: &Release) -> Result<PathBuf, String> {
 pub fn launch(path: &std::path::Path) -> Result<(), String> {
     #[cfg(windows)]
     let r = std::process::Command::new(path).arg("--update").spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let r = {
+        let mnt = "/Volumes/Vial";
+        let ok = std::process::Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly"]).arg(path).status().map_err(|e| e.to_string())?.success();
+        if !ok {
+            return Err("Could not mount the update disk image.".into());
+        }
+        let app_src = std::path::Path::new(mnt).join("Vial.app");
+        let app_dst = std::path::Path::new("/Applications/Vial.app");
+        let _ = std::fs::remove_dir_all(app_dst);
+        let cp_ok = std::process::Command::new("cp").arg("-R").arg(&app_src).arg(app_dst).status().map_err(|e| e.to_string())?.success();
+        let _ = std::process::Command::new("hdiutil").args(["detach", mnt, "-quiet"]).status();
+        if !cp_ok {
+            return Err("Could not copy Vial.app into /Applications.".into());
+        }
+        std::process::Command::new("sh").args(["-c", "sleep 1 && open -n /Applications/Vial.app"]).spawn()
+    };
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     let r = {
         let dir = path.parent().ok_or("bad path")?;
         let ok = std::process::Command::new("tar").arg("-xzf").arg(path).arg("-C").arg(dir).status().map_err(|e| e.to_string())?.success();

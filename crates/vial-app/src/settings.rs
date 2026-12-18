@@ -154,8 +154,42 @@ pub fn set_autostart(on: bool) {
     }
 }
 
-#[cfg(not(windows))]
-pub fn set_autostart(_: bool) {}
+#[cfg(target_os = "macos")]
+pub fn set_autostart(on: bool) {
+    let Some(home) = dirs::home_dir() else { return };
+    let plist = home.join("Library/LaunchAgents/io.github.ImaEternal.Vial.plist");
+    if on {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = plist.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let body = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>io.github.ImaEternal.Vial</string><key>ProgramArguments</key><array><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
+                exe.display()
+            );
+            let _ = std::fs::write(plist, body);
+        }
+    } else {
+        let _ = std::fs::remove_file(plist);
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn set_autostart(on: bool) {
+    let Some(cfg) = dirs::config_dir() else { return };
+    let desktop = cfg.join("autostart/vial.desktop");
+    if on {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = desktop.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let body = format!("[Desktop Entry]\nType=Application\nName=Vial\nExec={}\n", exe.display());
+            let _ = std::fs::write(desktop, body);
+        }
+    } else {
+        let _ = std::fs::remove_file(desktop);
+    }
+}
 
 #[cfg(test)]
 mod tests {

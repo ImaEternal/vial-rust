@@ -180,7 +180,7 @@ impl VialApp {
                     }
                 }))
                 .child(row("Startup", "Launch Vial automatically when you sign in."))
-                .child(tap(toggle(t, "Start Vial when Windows starts", st.autostart).id("p-auto"), cx, |s, _| {
+                .child(tap(toggle(t, "Start Vial when you sign in", st.autostart).id("p-auto"), cx, |s, _| {
                     s.settings.autostart = !s.settings.autostart;
                     crate::settings::set_autostart(s.settings.autostart);
                     s.settings.save();
