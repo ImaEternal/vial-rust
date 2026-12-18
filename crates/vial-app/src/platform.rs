@@ -8,7 +8,16 @@ pub fn system_dark() -> bool {
         .unwrap_or(true)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn system_dark() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("Dark"))
+        .unwrap_or(false)
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn system_dark() -> bool {
     std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "color-scheme"])

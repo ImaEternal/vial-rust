@@ -4,7 +4,7 @@ use gpui_kit::*;
 use vial_core::{AltRepeat, KeyOverride, MacroAction, TapDance, ar, ko, setting_tabs};
 
 use crate::ui::{self, chip, ic, icon, panel, round_btn, slot_box, tap, toggle};
-use crate::{Slot, VialApp};
+use crate::{Kind, Slot, VialApp};
 
 type Rect = (f32, f32, f32, f32);
 
@@ -74,6 +74,66 @@ impl VialApp {
     }
 
 
+    fn copy_section(&mut self, cx: &mut Context<Self>, key: &'static str) {
+        let Some(kb) = self.kb.clone() else { return };
+        let Ok(k) = kb.lock() else { return };
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&k.save_vil())
+            && let Ok(text) = serde_json::to_string_pretty(&v[key])
+        {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.say(Kind::Ok, format!("Copied {key} JSON to clipboard."));
+        }
+    }
+
+    fn paste_section(&mut self, cx: &mut Context<Self>, key: &'static str) {
+        if self.view.as_ref().is_some_and(|v| !v.demo && !v.ex.unlocked) {
+            self.say(Kind::Warn, "Unlock your keyboard first before pasting JSON.");
+            return;
+        }
+        let Some(clip) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
+        let Ok(arr) = serde_json::from_str::<serde_json::Value>(&clip) else {
+            self.say(Kind::Err, "Clipboard is not valid JSON.");
+            return;
+        };
+        if !arr.is_array() {
+            self.say(Kind::Err, "Clipboard JSON must be an array.");
+            return;
+        }
+        let Some(kb) = self.kb.clone() else { return };
+        let task = cx.background_executor().spawn(async move {
+            let mut k = kb.lock().map_err(|_| "lock".to_string())?;
+            let mut vil: serde_json::Value = serde_json::from_str(&k.save_vil()).map_err(|e| e.to_string())?;
+            vil[key] = arr;
+            let text = serde_json::to_string(&vil).map_err(|e| e.to_string())?;
+            k.load_vil(&text).map_err(|e| e.to_string())?;
+            Ok::<_, String>(crate::View::of(&k))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(v) => {
+                        s.view = Some(v);
+                        s.say(Kind::Ok, format!("Applied {key} JSON from clipboard."));
+                    }
+                    Err(e) => s.say(Kind::Err, format!("Could not apply {key} JSON: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn json_bar(&self, cx: &mut Context<Self>, key: &'static str) -> Div {
+        let t = self.theme;
+        div()
+            .flex()
+            .gap_1()
+            .child(tap(chip(t, Some(ic::COPY), "Copy JSON", false).id(("cj", key.len())), cx, move |s, cx| s.copy_section(cx, key)))
+            .child(tap(chip(t, Some(ic::PASTE), "Paste JSON", false).id(("pj", key.len())), cx, move |s, cx| s.paste_section(cx, key)))
+    }
+
     fn upd_td(&mut self, cx: &mut Context<Self>, i: usize, f: impl FnOnce(&mut TapDance)) {
         let Some(v) = self.view.as_mut() else { return };
         let mut e = v.ex.tap_dance[i];
@@ -96,7 +156,7 @@ impl VialApp {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Tap dance {i}")))
+                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Tap dance {i}"))).child(self.json_bar(cx, "tap_dance")))
                     .child(self.note("One key, up to four actions: depending on how you tap or hold it. Click a box, then pick a key below. Use TD(n) in the Keymap to put this on a key."))
                     .child(div().flex().flex_wrap().gap_4().child(sl(cx, 0, "Tap once", e.on_tap)).child(sl(cx, 1, "Hold", e.on_hold)).child(sl(cx, 2, "Tap twice", e.on_double_tap)).child(sl(cx, 3, "Tap, then hold", e.on_tap_hold)))
                     .child(
@@ -130,7 +190,7 @@ impl VialApp {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Combo {i}")))
+                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Combo {i}"))).child(self.json_bar(cx, "combo")))
                     .child(self.note("Press the keys on the left at the same time to send the key on the right. Leave unused boxes empty."))
                     .child(div().flex().flex_wrap().items_end().gap_4().child(inputs).child(icon(ic::CHECK, 18.0, rgba(t.muted()))).child(sl(cx, 4, "Sends".into(), e.output))),
             )
@@ -166,7 +226,7 @@ impl VialApp {
                     .flex_col()
                     .gap_3()
                     .overflow_y_scroll()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Key override {i}")))
+                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Key override {i}"))).child(self.json_bar(cx, "key_override")))
                     .child(opt(cx, "Turn this override on", ko::ENABLED))
                     .child(div().flex().gap_4().child(sl(cx, 0, "When this key is pressed", e.trigger)).child(sl(cx, 1, "send this instead", e.replacement)))
                     .child(self.mods_row(cx, "while these modifiers are held", "kotm", e.trigger_mods, move |s, cx, n| s.upd_ko(cx, i, |e| e.trigger_mods = n)))
@@ -201,7 +261,7 @@ impl VialApp {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Alt repeat {i}")))
+                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Alt repeat {i}"))).child(self.json_bar(cx, "alt_repeat_key")))
                     .child(opt(cx, "Turn this on", ar::ENABLED))
                     .child(div().flex().gap_4().child(sl(cx, 0, "After this key", e.keycode)).child(sl(cx, 1, "Alt Repeat sends", e.alt_keycode)))
                     .child(self.mods_row(cx, "only when these modifiers are held", "arm", e.allowed_mods, move |s, cx, n| s.upd_ar(cx, i, |e| e.allowed_mods = n)))

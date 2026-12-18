@@ -45,7 +45,13 @@ impl Proto {
     }
 
     pub fn layer_keys(&self, layers: usize) -> Vec<(u16, String)> {
-        self.layer_ops().iter().flat_map(|&(base, name)| (0..layers.min(32) as u16).map(move |n| (base + n, format!("{name}({n})")))).collect()
+        self.layer_ops()
+            .iter()
+            .flat_map(|&(base, name)| {
+                let cap = if name == "TO" && self.to == 0x5000 { 16 } else { 32 };
+                (0..layers.min(cap) as u16).map(move |n| (base + n, format!("{name}({n})")))
+            })
+            .collect()
     }
 
     pub fn find(&self, id: &str) -> Option<&'static Kc> {
@@ -53,6 +59,9 @@ impl Proto {
     }
 
     pub fn label(&self, code: u16) -> String {
+        if code == 0x5300 {
+            return "Apple Fn".into();
+        }
         if let Some(k) = self.keycodes.iter().find(|k| k.code == code && !k.masked) {
             return if k.label.is_empty() {
                 if code == 0 { String::new() } else { k.id.into() }
@@ -169,8 +178,19 @@ impl Proto {
         if t.is_empty() {
             return None;
         }
+        if t.eq_ignore_ascii_case("QK_APPLE_FN") || t.eq_ignore_ascii_case("AP_FN") || t.eq_ignore_ascii_case("APPLE_FN") {
+            return Some(0x5300);
+        }
         if let Some(n) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-            return u16::from_str_radix(n, 16).ok();
+            if let Ok(v) = u16::from_str_radix(n, 16) {
+                return Some(v);
+            }
+        }
+        if let Ok(v) = t.parse::<u16>() {
+            return Some(v);
+        }
+        if split_top(t, '|').len() > 1 || split_top(t, '^').len() > 1 || split_top(t, '&').len() > 1 || split_top(t, '+').len() > 1 || split_top(t, '-').len() > 1 || t.contains("<<") || t.contains(">>") {
+            return self.eval_expr(t);
         }
         let up = t.to_uppercase();
         let plain = |id: &str| self.keycodes.iter().find(|k| !k.masked && k.id.eq_ignore_ascii_case(id)).map(|k| k.code);
@@ -203,6 +223,69 @@ impl Proto {
             _ => None,
         }
     }
+
+    fn eval_expr(&self, expr: &str) -> Option<u16> {
+        let mut acc = 0u32;
+        for or_part in split_top(expr, '|') {
+            let mut xor_acc = 0u32;
+            for (i, xor_part) in split_top(or_part, '^').into_iter().enumerate() {
+                let mut and_acc = u32::MAX;
+                for and_part in split_top(xor_part, '&') {
+                    let v = self.eval_shift(and_part)?;
+                    and_acc &= v;
+                }
+                if i == 0 { xor_acc = and_acc; } else { xor_acc ^= and_acc; }
+            }
+            acc |= xor_acc;
+        }
+        u16::try_from(acc & 0xFFFF).ok()
+    }
+
+    fn eval_shift(&self, s: &str) -> Option<u32> {
+        if let Some((a, b)) = s.split_once("<<") {
+            return Some(self.eval_add(a)?.wrapping_shl(self.eval_add(b)?));
+        }
+        if let Some((a, b)) = s.split_once(">>") {
+            return Some(self.eval_add(a)?.wrapping_shr(self.eval_add(b)?));
+        }
+        self.eval_add(s)
+    }
+
+    fn eval_add(&self, s: &str) -> Option<u32> {
+        let s = s.trim();
+        if let Some((a, b)) = s.rsplit_once('+') {
+            return Some(self.eval_add(a)?.wrapping_add(self.eval_atom(b)?));
+        }
+        if let Some((a, b)) = s.rsplit_once('-') && !a.trim().is_empty() {
+            return Some(self.eval_add(a)?.wrapping_sub(self.eval_atom(b)?));
+        }
+        self.eval_atom(s)
+    }
+
+    fn eval_atom(&self, s: &str) -> Option<u32> {
+        let t = s.trim();
+        if let Some(inner) = t.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+            return self.eval_expr(inner).map(u32::from);
+        }
+        self.parse(t).map(u32::from)
+    }
+}
+
+fn split_top(s: &str, sep: char) -> Vec<&str> {
+    let (mut depth, mut start, mut out) = (0usize, 0, Vec::new());
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            c if c == sep && depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    out.push(s[start..].trim());
+    out
 }
 
 #[cfg(test)]

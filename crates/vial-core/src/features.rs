@@ -385,6 +385,9 @@ impl Keyboard {
 
     fn load_dynamic(&mut self) -> Result<()> {
         let r = self.send(&[PREFIX, DYNAMIC, 0x00])?;
+        if r[..3] == [PREFIX, DYNAMIC, 0x00] {
+            return Err(Error::Protocol { via: self.via_protocol, vial: self.vial_protocol });
+        }
         let (td, cb, ov, ar) = (r[0] as usize, r[1] as usize, r[2] as usize, r[3] as usize);
         self.ex.caps_word = r[31] & 1 != 0;
         self.ex.layer_lock = r[31] & 2 != 0;
@@ -430,7 +433,11 @@ impl Keyboard {
     fn load_settings(&mut self) -> Result<()> {
         let mut cur = 0u16;
         while cur != 0xFFFF {
-            let r = self.send(&[PREFIX, 0x09, cur as u8, (cur >> 8) as u8])?;
+            let msg = [PREFIX, 0x09, cur as u8, (cur >> 8) as u8];
+            let r = self.send(&msg)?;
+            if r[..4] == msg {
+                return Err(Error::Protocol { via: self.via_protocol, vial: self.vial_protocol });
+            }
             let before = cur;
             for c in r.chunks_exact(2) {
                 let q = le16(c);
@@ -446,13 +453,14 @@ impl Keyboard {
         let known: BTreeSet<u16> = setting_tabs().iter().flat_map(|t| t.fields.iter().map(|f| f.qsid)).collect();
         for q in self.ex.supported_settings.clone().into_iter().filter(|q| known.contains(q)) {
             let r = self.send(&[PREFIX, 0x0A, q as u8, (q >> 8) as u8])?;
-            if r[0] == 0 {
-                let mut v = 0u32;
-                for (n, b) in r[1..1 + setting_width(q).min(4)].iter().enumerate() {
-                    v |= u32::from(*b) << (8 * n);
-                }
-                self.ex.settings.insert(q, v);
+            if r[0] != 0 {
+                return Err(Error::Definition(format!("QMK setting {q} read failed")));
             }
+            let mut v = 0u32;
+            for (n, b) in r[1..1 + setting_width(q).min(4)].iter().enumerate() {
+                v |= u32::from(*b) << (8 * n);
+            }
+            self.ex.settings.insert(q, v);
         }
         Ok(())
     }
@@ -703,15 +711,36 @@ impl Keyboard {
     }
 
     pub fn load_vil(&mut self, text: &str) -> Result<usize> {
+        let backup = (!self.demo).then(|| self.save_vil());
+        let res = self.apply_vil(text);
+        if res.is_err() && let Some(prev) = backup {
+            let _ = self.apply_vil(&prev);
+        }
+        res
+    }
+
+    fn apply_vil(&mut self, text: &str) -> Result<usize> {
         let bad = |m: &str| Error::Definition(format!("not a Vial layout file: {m}"));
         let v: serde_json::Value = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
         let p = proto(self.vial_protocol);
         let code = |j: &serde_json::Value| json_to_code(p, j);
         let mut written = 0;
-        let layers = v["layout"].as_array().ok_or_else(|| bad("no layout"))?;
-        for (l, layer) in layers.iter().enumerate().take(self.layers) {
-            for (r, row) in layer.as_array().into_iter().flatten().enumerate() {
-                for (c, j) in row.as_array().into_iter().flatten().enumerate() {
+        if let Some(layers) = v["layout"].as_array() {
+            for (l, layer) in layers.iter().enumerate().take(self.layers) {
+                for (r, row) in layer.as_array().into_iter().flatten().enumerate() {
+                    for (c, j) in row.as_array().into_iter().flatten().enumerate() {
+                        let Some(k) = self.keys.iter().find(|k| matches!(k.target, crate::Target::Matrix(rr, cc) if rr == r && cc == c)).cloned() else { continue };
+                        if let Some(cd) = code(j) {
+                            self.set_key(l, &k, cd)?;
+                            written += 1;
+                        }
+                    }
+                }
+            }
+        } else if let Some(layers) = v["layers"].as_array() {
+            for (l, layer) in layers.iter().enumerate().take(self.layers) {
+                for (idx, j) in layer.as_array().into_iter().flatten().enumerate() {
+                    let (r, c) = (idx / self.cols.max(1), idx % self.cols.max(1));
                     let Some(k) = self.keys.iter().find(|k| matches!(k.target, crate::Target::Matrix(rr, cc) if rr == r && cc == c)).cloned() else { continue };
                     if let Some(cd) = code(j) {
                         self.set_key(l, &k, cd)?;
@@ -719,6 +748,8 @@ impl Keyboard {
                     }
                 }
             }
+        } else {
+            return Err(bad("no layout"));
         }
         for (l, layer) in v["encoder_layout"].as_array().into_iter().flatten().enumerate().take(self.layers) {
             for (e, pair) in layer.as_array().into_iter().flatten().enumerate() {
@@ -793,6 +824,38 @@ impl Keyboard {
         Ok(written)
     }
 
+    pub fn export_keymap_c(&self) -> String {
+        let p = proto(self.vial_protocol);
+        let mut out = String::from("#include QMK_KEYBOARD_H\n\nconst uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {\n");
+        for l in 0..self.layers {
+            out.push_str(&format!("    [{l}] = LAYOUT(\n"));
+            let mut entries = Vec::new();
+            for k in &self.keys {
+                if matches!(k.target, crate::Target::Matrix(..)) {
+                    let c = self.snap.keycode(l, k);
+                    let j = code_to_json(p, c);
+                    let s = match j.as_str() {
+                        Some(s) => s.to_owned(),
+                        None => format!("0x{c:04X}"),
+                    };
+                    entries.push(s);
+                }
+            }
+            for chunk in entries.chunks(self.cols.max(1)) {
+                out.push_str("        ");
+                out.push_str(&chunk.join(", "));
+                out.push_str(",\n");
+            }
+            if out.ends_with(",\n") {
+                out.truncate(out.len() - 2);
+                out.push('\n');
+            }
+            out.push_str("    ),\n");
+        }
+        out.push_str("};\n");
+        out
+    }
+
     pub(crate) fn demo_extras(&mut self) {
         let e = &mut self.ex;
         e.tap_dance = vec![TapDance { on_tap: 0x04, on_hold: 0xE1, on_double_tap: 0x05, on_tap_hold: 0, term: 200 }; 4];
@@ -832,6 +895,9 @@ pub fn decode_matrix(r: &[u8], rows: usize, cols: usize) -> Vec<Vec<bool>> {
 const LAYER_OPS: [&str; 6] = ["TO", "MO", "DF", "TG", "OSL", "TT"];
 
 fn code_to_json(p: &crate::keycodes::Proto, c: u16) -> serde_json::Value {
+    if c == 0x5300 {
+        return "QK_APPLE_FN".into();
+    }
     if let Some(k) = p.keycodes.iter().find(|k| k.code == c && !k.masked) {
         return k.id.into();
     }
@@ -860,19 +926,22 @@ fn json_to_code(p: &crate::keycodes::Proto, j: &serde_json::Value) -> Option<u16
     if let Some(k) = p.find(s) {
         return Some(k.code);
     }
-    let (name, arg) = s.strip_suffix(')').and_then(|x| x.split_once('('))?;
-    if let Ok(n) = arg.trim().parse::<u16>() {
-        if let Some(i) = LAYER_OPS.iter().position(|o| *o == name) {
-            return Some([p.to, p.mo, p.df, p.tg, p.osl, p.tt][i] + n);
+    if let Some((name, arg)) = s.strip_suffix(')').and_then(|x| x.split_once('(')) {
+        if let Ok(n) = arg.trim().parse::<u16>() {
+            if let Some(i) = LAYER_OPS.iter().position(|o| *o == name) {
+                return Some([p.to, p.mo, p.df, p.tg, p.osl, p.tt][i] + n);
+            }
+            if name == "TD" {
+                return Some(p.td + n);
+            }
         }
-        if name == "TD" {
-            return Some(p.td + n);
+        if let Some(inner) = p.find(arg.trim())
+            && let Some(masked) = p.keycodes.iter().find(|k| k.masked && k.id.strip_suffix("(kc)") == Some(name))
+        {
+            return Some(masked.code | inner.code);
         }
     }
-
-    let inner = p.find(arg.trim())?;
-    let masked = p.keycodes.iter().find(|k| k.masked && k.id.strip_suffix("(kc)") == Some(name))?;
-    Some(masked.code | inner.code)
+    p.parse(s)
 }
 
 #[cfg(test)]
@@ -955,5 +1024,15 @@ mod tests {
         assert_eq!(other.ex.macros, kb.ex.macros);
         assert_eq!(other.ex.tap_dance, kb.ex.tap_dance);
         assert!(text.contains("KC_A"));
+    }
+
+    #[test]
+    fn load_vil_accepts_via_layers_json() {
+        let mut kb = Keyboard::demo();
+        kb.snap.keymap[0][0] = 0;
+        let text = r#"{"layers":[["KC_ESCAPE"]]}"#;
+        let n = kb.load_vil(text).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(kb.snap.keymap[0][0], 0x29);
     }
 }

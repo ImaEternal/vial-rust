@@ -49,6 +49,55 @@ impl Key {
     pub fn top_left(&self) -> Pt {
         self.polys((0.0, 0.0)).iter().flatten().fold((f32::MAX, f32::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)))
     }
+
+    pub fn outline(&self, shift: Pt) -> Vec<Pt> {
+        let ps = self.polys(shift);
+        if ps.len() == 1 || self.rot.abs() > 1e-4 {
+            return ps.into_iter().next().unwrap_or_default().to_vec();
+        }
+        let (ax0, ay0) = (self.x + shift.0, self.y + shift.1);
+        let (ax1, ay1) = (ax0 + self.w, ay0 + self.h);
+        let (bx0, by0) = (ax0 + self.x2, ay0 + self.y2);
+        let (bx1, by1) = (bx0 + self.w2, by0 + self.h2);
+        let mut xs = vec![ax0, ax1, bx0, bx1];
+        let mut ys = vec![ay0, ay1, by0, by1];
+        xs.sort_by(f32::total_cmp);
+        xs.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+        ys.sort_by(f32::total_cmp);
+        ys.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+        if xs.len() < 2 || ys.len() < 2 {
+            return ps[0].to_vec();
+        }
+        let has = |ix: usize, iy: usize| -> bool {
+            let (cx, cy) = ((xs[ix] + xs[ix + 1]) * 0.5, (ys[iy] + ys[iy + 1]) * 0.5);
+            (cx >= ax0 && cx <= ax1 && cy >= ay0 && cy <= ay1) || (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1)
+        };
+        let (nx, ny) = (xs.len() - 1, ys.len() - 1);
+        let mut edges: Vec<((usize, usize), (usize, usize))> = Vec::new();
+        for ix in 0..nx {
+            for iy in 0..ny {
+                if !has(ix, iy) {
+                    continue;
+                }
+                if iy == 0 || !has(ix, iy - 1) { edges.push(((ix, iy), (ix + 1, iy))); }
+                if ix + 1 == nx || !has(ix + 1, iy) { edges.push(((ix + 1, iy), (ix + 1, iy + 1))); }
+                if iy + 1 == ny || !has(ix, iy + 1) { edges.push(((ix + 1, iy + 1), (ix, iy + 1))); }
+                if ix == 0 || !has(ix - 1, iy) { edges.push(((ix, iy + 1), (ix, iy))); }
+            }
+        }
+        let Some(first) = edges.first().copied() else { return ps[0].to_vec() };
+        let mut loop_pts = vec![(xs[first.0.0], ys[first.0.1])];
+        let mut cur = first.1;
+        while cur != first.0 {
+            loop_pts.push((xs[cur.0], ys[cur.1]));
+            let Some(next) = edges.iter().find(|e| e.0 == cur) else { break };
+            cur = next.1;
+            if loop_pts.len() > 16 {
+                break;
+            }
+        }
+        loop_pts
+    }
 }
 
 const LABEL_MAP: [[i8; 12]; 8] = [

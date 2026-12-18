@@ -242,6 +242,15 @@ pub struct VialApp {
     peek_listener: Option<(std::ffi::CString, vial_core::peek::Listener)>,
     pub peek_win: Option<WindowHandle<keypeek::PeekView>>,
     device: Option<DeviceInfo>,
+    undo_stack: Vec<(usize, Key, u16, u16)>,
+    redo_stack: Vec<(usize, Key, u16, u16)>,
+    multi_sel: Vec<KeyRef>,
+    preview_layer: Option<usize>,
+    key_search: String,
+    key_search_focus: bool,
+    uid_confirm: Option<String>,
+    record_down: Option<(u16, f32)>,
+    last_activity: f32,
     peek_opening: bool,
     peek_keys: Option<keystate::Poller>,
     toolbox: ToolboxState,
@@ -377,6 +386,35 @@ fn frame_prims(b: (f32, f32, f32, f32), grow: f32, pulse: f32) -> Vec<Prim> {
 
 
 
+fn with_hid<R: Send + 'static>(f: impl FnOnce(&mut hidapi::HidApi) -> Result<R, String> + Send + 'static) -> Result<R, String> {
+    type Job = Box<dyn FnOnce(&mut hidapi::HidApi) + Send>;
+    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<Job>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("vial-hidapi".into())
+            .spawn(move || {
+                let mut api = hidapi::HidApi::new().ok();
+                while let Ok(job) = rx.recv() {
+                    if api.is_none() {
+                        api = hidapi::HidApi::new().ok();
+                    }
+                    if let Some(a) = api.as_mut() {
+                        job(a);
+                    }
+                }
+            })
+            .expect("hid thread");
+        tx
+    });
+    let (rtx, rrx) = std::sync::mpsc::channel();
+    tx.send(Box::new(move |api| {
+        let _ = rtx.send(f(api));
+    }))
+    .map_err(|_| "hid thread closed".to_string())?;
+    rrx.recv().map_err(|_| "hid thread failed".to_string())?
+}
+
 fn profiles() -> Vec<vial_core::Profile> {
     let mut v = Vec::new();
     if let Some(dir) = dirs::data_local_dir().map(|d| d.join("Vial").join("profiles")) {
@@ -444,6 +482,15 @@ impl VialApp {
             peek_listener: None,
             peek_win: None,
             device: None,
+            undo_stack: vec![],
+            redo_stack: vec![],
+            multi_sel: vec![],
+            preview_layer: None,
+            key_search: String::new(),
+            key_search_focus: false,
+            uid_confirm: None,
+            record_down: None,
+            last_activity: 0.0,
             peek_opening: false,
             peek_keys: None,
             toolbox: ToolboxState::default(),
@@ -455,7 +502,7 @@ impl VialApp {
         cx.spawn(async move |this, cx| {
             loop {
 
-                let idle = this.update(cx, |s, _| !s.connecting && s.view.as_ref().is_none_or(|v| v.demo));
+                let idle = this.update(cx, |s, _| !s.connecting && s.unlock.is_none());
                 match idle {
                     Err(_) => break,
                     Ok(false) => {
@@ -467,19 +514,29 @@ impl VialApp {
                 let devs = cx
                     .background_executor()
                     .spawn(async {
-                        let profiles = profiles();
-                        hidapi::HidApi::new()
-                            .map(|a| vial_core::enumerate(&a).into_iter().filter(|d| d.is_vial || d.xap || profiles.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).collect::<Vec<_>>())
-                            .unwrap_or_default()
+                        with_hid(|api| {
+                            api.refresh_devices().map_err(|e| e.to_string())?;
+                            Ok(vial_core::enumerate(api))
+                        })
+                        .unwrap_or_default()
                     })
                     .await;
                 let ok = this.update(cx, |s, cx| {
-                    s.devices = devs;
+                    let changed = s.devices.len() != devs.len()
+                        || s.devices.iter().zip(&devs).any(|(a, b)| (a.path.as_c_str(), &a.title, a.is_vial, a.xap) != (b.path.as_c_str(), &b.title, b.is_vial, b.xap));
+                    let unplugged = s.device.as_ref().is_some_and(|cur| !devs.iter().any(|d| d.path == cur.path));
+                    if unplugged {
+                        s.device = None;
+                        s.say(Kind::Warn, "Keyboard disconnected.");
+                    }
+                    if changed || unplugged {
+                        s.devices = devs;
+                        cx.notify();
+                    }
                     if s.auto_connect && let Some(d) = s.devices.first().cloned() {
                         s.auto_connect = false;
                         s.connect(d, cx);
                     }
-                    cx.notify();
                 });
                 if ok.is_err() {
                     break;
@@ -497,6 +554,19 @@ impl VialApp {
                 n += 1;
                 let ok = this.update(cx, |s, cx| {
                     s.t += 0.016;
+                    if s.settings.auto_lock_mins > 0
+                        && s.page != Page::Tester
+                        && !s.recording
+                        && s.t - s.last_activity >= f32::from(s.settings.auto_lock_mins) * 60.0
+                        && s.view.as_ref().is_some_and(|v| !v.demo && v.vial_protocol >= 0 && v.ex.unlocked)
+                    {
+                        s.last_activity = s.t;
+                        if let Some(v) = &mut s.view {
+                            v.ex.unlocked = false;
+                        }
+                        s.write(cx, "Auto-locked after idle.", move |k| if k.demo { Ok(()) } else { k.lock() });
+                        cx.notify();
+                    }
                     let mut busy = false;
                     let target = if s.sel.is_some() { 1.0 } else { 0.0 };
                     if (s.focus_t - target).abs() > 0.002 {
@@ -633,6 +703,11 @@ impl VialApp {
         self.draft = None;
         self.slot = Slot::Key;
         self.lit.clear();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.multi_sel.clear();
+        self.preview_layer = None;
+        self.uid_confirm = None;
     }
 
     fn connect(&mut self, info: DeviceInfo, cx: &mut Context<Self>) {
@@ -641,13 +716,35 @@ impl VialApp {
         self.say(Kind::Info, format!("Opening {}…", info.title));
         cx.notify();
         let task = cx.background_executor().spawn(async move {
-            let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
-            let found = (!info.is_vial && !info.xap).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info.vendor_id, info.product_id))).flatten();
-            match found {
-                Some(p) => vial_core::open_profile(&api, &info, &p),
-                None => vial_core::open(&api, &info),
+            let info_open = info.clone();
+            let first = with_hid(move |api| {
+                let _ = api.refresh_devices();
+                let found = (!info_open.is_vial && !info_open.xap).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info_open.vendor_id, info_open.product_id))).flatten();
+                if let Some(p) = found {
+                    return vial_core::open_profile(api, &info_open, &p).map_err(|e| e.to_string());
+                }
+                vial_core::open(api, &info_open).map_err(|e| e.to_string())
+            });
+            match first {
+                Ok(kb) => Ok(kb),
+                Err(_) if !info.is_vial && !info.xap => {
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_title(format!("Select VIA JSON definition for {}", info.title))
+                        .add_filter("VIA definition", &["json"])
+                        .pick_file()
+                    else {
+                        return Err("no VIA definition selected".into());
+                    };
+                    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                    let profile = vial_core::Profile::parse(&text)?;
+                    if let Some(dir) = dirs::data_local_dir().map(|d| d.join("Vial").join("profiles")) {
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = std::fs::write(dir.join(format!("{:04x}_{:04x}.json", info.vendor_id, info.product_id)), &text);
+                    }
+                    with_hid(move |api| vial_core::open_profile(api, &info, &profile).map_err(|e| e.to_string()))
+                }
+                Err(e) => Err(e),
             }
-            .map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
             let res = task.await;
@@ -656,14 +753,17 @@ impl VialApp {
                 match res {
                     Ok(kb) => {
                         let name = kb.name.clone();
+                        let empty_uid = kb.keyboard_id == 0 && !kb.demo && kb.vial_protocol >= 0;
                         s.use_keyboard(kb);
                         s.device = Some(device);
                         s.sync_peek(cx);
                         let missing: Vec<&str> = s.view.as_ref().map(|v| v.ex.support.iter().filter(|(_, st)| matches!(st, vial_core::Support::Failed(_))).map(|(n, _)| *n).collect()).unwrap_or_default();
-                        if missing.is_empty() {
-                            s.say(Kind::Ok, format!("Connected to {name}."));
-                        } else {
+                        if !missing.is_empty() {
                             s.say(Kind::Info, format!("Connected to {name}. Could not read: {}.", missing.join(", ")));
+                        } else if empty_uid {
+                            s.say(Kind::Warn, format!("Connected to {name} (empty UID 0x0 — saved layouts may collide)."));
+                        } else {
+                            s.say(Kind::Ok, format!("Connected to {name}."));
                         }
                     }
                     Err(e) => s.say(Kind::Err, format!("Could not open the keyboard ({e}). Unplug it, plug it back in and try again.")),
@@ -868,20 +968,42 @@ impl VialApp {
         let label = self.view.as_ref().map(|v| v.label(code)).unwrap_or_default();
         let locked_reset = code == vial_core::RESET_KEYCODE && self.view.as_ref().is_some_and(|v| !v.ex.unlocked);
         if locked_reset {
-            self.say(Kind::Warn, "The bootloader key needs your keyboard unlocked first. Use Unlock in the left panel.");
+            self.ask_unlock(cx);
             return;
         }
         match self.slot {
             Slot::Key => {
-                let (Some((layer, ki)), Some(view)) = (self.sel, self.view.as_mut()) else {
+                let Some(view) = self.view.as_mut() else { return };
+                let targets: Vec<KeyRef> = if !self.multi_sel.is_empty() {
+                    self.multi_sel.clone()
+                } else if let Some(sel) = self.sel {
+                    vec![sel]
+                } else {
                     self.say(Kind::Warn, "Click a key on the keyboard first, then pick what it should do.");
                     return;
                 };
-                let key = view.keys[ki].clone();
-                view.snap.set(layer, &key, code);
-                self.engrave = Some(((layer, ki), self.t));
-                self.say(Kind::Ok, format!("Done! That key now sends {label}."));
-                self.write(cx, "", move |kb| kb.set_key(layer, &key, code));
+                let mut pairs = Vec::with_capacity(targets.len());
+                for (layer, ki) in targets {
+                    let Some(key) = view.keys.get(ki).cloned() else { continue };
+                    let prev = view.snap.keycode(layer, &key);
+                    if prev != code {
+                        if self.undo_stack.len() >= 100 {
+                            self.undo_stack.remove(0);
+                        }
+                        self.undo_stack.push((layer, key.clone(), prev, code));
+                        self.redo_stack.clear();
+                    }
+                    view.snap.set(layer, &key, code);
+                    self.engrave = Some(((layer, ki), self.t));
+                    pairs.push((layer, key));
+                }
+                self.say(Kind::Ok, format!("Done! Assigned {label}."));
+                self.write(cx, "", move |kb| {
+                    for (layer, key) in pairs {
+                        kb.set_key(layer, &key, code)?;
+                    }
+                    Ok(())
+                });
             }
             Slot::Td(i, f) => {
                 let Some(v) = self.view.as_mut() else { return };
@@ -988,18 +1110,53 @@ impl VialApp {
 
     fn export_pdf(&mut self, cx: &mut Context<Self>) {
         let Some(v) = &self.view else { return };
-        let layers: Vec<Vec<pdf::KeyBox>> = (0..v.layers)
+        let mut pages: Vec<(String, Vec<pdf::KeyBox>)> = (0..v.layers)
             .map(|l| {
-                v.placed
+                let boxes = v
+                    .placed
                     .iter()
                     .map(|p| {
                         let k = &v.keys[p.key];
-                        pdf::KeyBox { x: k.x + p.shift.0, y: k.y + p.shift.1, w: k.w, h: k.h, label: self.settings.lang.relabel(v.snap.keycode(l, k)).unwrap_or_else(|| v.label(v.snap.keycode(l, k))) }
+                        pdf::KeyBox {
+                            x: k.x + p.shift.0,
+                            y: k.y + p.shift.1,
+                            w: k.w,
+                            h: k.h,
+                            poly: k.outline(p.shift),
+                            label: self.settings.lang.relabel(v.snap.keycode(l, k)).unwrap_or_else(|| v.label(v.snap.keycode(l, k))),
+                        }
                     })
-                    .collect()
+                    .collect();
+                (format!("{} - layer {l}", v.name), boxes)
             })
             .collect();
-        let (name, bytes) = (v.name.clone(), pdf::keymap(&v.name, &layers));
+        for (li, lbl) in v.labels.iter().enumerate() {
+            let count = match lbl {
+                LayoutLabel::Bool(_) => 2,
+                LayoutLabel::Select(_, o) => o.len(),
+            };
+            for opt in 0..count {
+                let opt_name = match lbl {
+                    LayoutLabel::Bool(n) => format!("{n}: {}", if opt == 1 { "On" } else { "Off" }),
+                    LayoutLabel::Select(n, o) => format!("{n}: {}", o.get(opt).map(String::as_str).unwrap_or("")),
+                };
+                let boxes = v
+                    .keys
+                    .iter()
+                    .filter(|k| k.layout.is_none_or(|(i, o)| i != li || o == opt))
+                    .map(|k| pdf::KeyBox {
+                        x: k.x,
+                        y: k.y,
+                        w: k.w,
+                        h: k.h,
+                        poly: k.outline((0.0, 0.0)),
+                        label: self.settings.lang.relabel(v.snap.keycode(0, k)).unwrap_or_else(|| v.label(v.snap.keycode(0, k))),
+                    })
+                    .collect();
+                pages.push((format!("{} - {opt_name}", v.name), boxes));
+            }
+        }
+        let (name, bytes) = (v.name.clone(), pdf::keymap_pages(&pages));
         let task = cx.background_executor().spawn(async move {
             let Some(path) = rfd::FileDialog::new().set_file_name(format!("{}.pdf", name.replace(' ', "_"))).add_filter("PDF", &["pdf"]).save_file() else { return Ok(None) };
             std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
@@ -1020,25 +1177,74 @@ impl VialApp {
         .detach();
     }
 
+    fn export_c(&mut self, cx: &mut Context<Self>) {
+        let (Some(kb), false) = (self.kb.clone(), self.view.is_none()) else { return };
+        let name = self.view.as_ref().map(|v| v.name.replace(' ', "_")).unwrap_or_default();
+        let task = cx.background_executor().spawn(async move {
+            let text = kb.lock().map_err(|_| "lock".to_string())?.export_keymap_c();
+            let Some(path) = rfd::FileDialog::new().set_file_name(format!("{name}_keymap.c")).add_filter("QMK C keymap", &["c"]).save_file() else { return Ok(None) };
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
+            Ok::<_, String>(Some(path))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(Some(p)) => s.say(Kind::Ok, format!("keymap.c saved to {}.", p.display())),
+                    Ok(None) => {}
+                    Err(e) => s.say(Kind::Err, format!("Could not save keymap.c: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn load_file(&mut self, cx: &mut Context<Self>) {
         let Some(kb) = self.kb.clone() else { return };
         if self.view.as_ref().is_some_and(|v| !v.demo && !v.ex.unlocked) {
             self.say(Kind::Warn, "Loading a layout writes to your keyboard. Unlock it first (left panel).");
             return;
         }
-        self.say(Kind::Info, "Choose a .vil layout file…");
+        let confirm_text = self.uid_confirm.take();
+        self.say(Kind::Info, "Choose a .vil or .json layout file…");
         let task = cx.background_executor().spawn(async move {
-            let Some(path) = rfd::FileDialog::new().add_filter("Vial layout", &["vil"]).pick_file() else { return Ok(None) };
-            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let text = if let Some(t) = confirm_text {
+                t
+            } else {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Keyboard layout", &["vil", "json"])
+                    .add_filter("Vial layout", &["vil"])
+                    .add_filter("VIA layout", &["json"])
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                let mut k = kb.lock().map_err(|_| "lock".to_string())?;
+                if !k.demo && k.vial_protocol >= 0 && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
+                    && let Some(uid) = v["uid"].as_u64()
+                    && uid != 0 && uid != k.keyboard_id
+                {
+                    return Ok(Some((0, View::of(&k), Some((uid, text)))));
+                }
+                let n = k.load_vil(&text).map_err(|e| e.to_string())?;
+                return Ok::<_, String>(Some((n, View::of(&k), None)));
+            };
             let mut k = kb.lock().map_err(|_| "lock".to_string())?;
             let n = k.load_vil(&text).map_err(|e| e.to_string())?;
-            Ok::<_, String>(Some((n, View::of(&k))))
+            Ok::<_, String>(Some((n, View::of(&k), None)))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |s, cx| {
                 match r {
-                    Ok(Some((n, v))) => {
+                    Ok(Some((_, _, Some((uid, text))))) => {
+                        s.uid_confirm = Some(text);
+                        s.say(Kind::Warn, format!("That layout is for a different keyboard (UID 0x{uid:X}). Click Load layout again to apply anyway."));
+                    }
+                    Ok(Some((n, v, None))) => {
                         s.view = Some(v);
                         s.say(Kind::Ok, format!("Layout loaded: {n} keys written."));
                     }
@@ -1283,6 +1489,7 @@ impl VialApp {
     }
 
     fn on_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        self.last_activity = self.t;
         let k = e.keystroke.key.as_str();
         if self.page == Page::Tester && self.tester.mode == TesterMode::Typing {
             self.tester_key(k, true);
@@ -1292,12 +1499,10 @@ impl VialApp {
         if self.recording && self.page == Page::Macros {
             if k == "escape" {
                 self.recording = false;
+                self.record_down = None;
                 self.say(Kind::Ok, "Recording stopped.");
-            } else if let Some(code) = self.recorded_code(e) {
-                let m = self.entry;
-                if let Some(d) = self.draft.as_mut().and_then(|d| d.get_mut(m)) {
-                    d.push(MacroAction::Tap(vec![code]));
-                }
+            } else if self.record_down.is_none() && let Some(code) = self.recorded_code(e) {
+                self.record_down = Some((code, self.t));
             }
             cx.notify();
             return;
@@ -1345,14 +1550,119 @@ impl VialApp {
                 return;
             }
         }
+        if self.key_search_focus && self.page.picks_keys() {
+            match k {
+                "backspace" => {
+                    self.key_search.pop();
+                }
+                "escape" | "enter" => self.key_search_focus = false,
+                "space" => self.key_search.push(' '),
+                _ => {
+                    if let Some(c) = e.keystroke.key_char.as_deref().filter(|c| c.chars().all(|ch| !ch.is_control())) {
+                        self.key_search.push_str(c);
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if (e.keystroke.modifiers.control || e.keystroke.modifiers.platform) && !e.keystroke.modifiers.alt {
+            match k {
+                #[cfg(target_os = "macos")]
+                "q" if e.keystroke.modifiers.platform => {
+                    cx.quit();
+                    return;
+                }
+                "f" if self.page.picks_keys() => {
+                    self.key_search_focus = true;
+                    cx.notify();
+                    return;
+                }
+                "o" => {
+                    self.load_file(cx);
+                    return;
+                }
+                "s" => {
+                    self.save_file(cx);
+                    return;
+                }
+                "p" => {
+                    self.export_pdf(cx);
+                    return;
+                }
+                "z" if !e.keystroke.modifiers.shift => {
+                    if let Some((layer, key, prev, next)) = self.undo_stack.pop()
+                        && let Some(view) = self.view.as_mut()
+                    {
+                        view.snap.set(layer, &key, prev);
+                        if let Some(ki) = view.keys.iter().position(|k| k.target == key.target) {
+                            self.engrave = Some(((layer, ki), self.t));
+                        }
+                        let label = view.label(prev);
+                        self.redo_stack.push((layer, key.clone(), prev, next));
+                        self.say(Kind::Ok, format!("Undid change ({label})."));
+                        self.write(cx, "", move |kb| kb.set_key(layer, &key, prev));
+                        cx.notify();
+                    }
+                    return;
+                }
+                "z" | "y" => {
+                    if let Some((layer, key, prev, next)) = self.redo_stack.pop()
+                        && let Some(view) = self.view.as_mut()
+                    {
+                        view.snap.set(layer, &key, next);
+                        if let Some(ki) = view.keys.iter().position(|k| k.target == key.target) {
+                            self.engrave = Some(((layer, ki), self.t));
+                        }
+                        let label = view.label(next);
+                        self.undo_stack.push((layer, key.clone(), prev, next));
+                        self.say(Kind::Ok, format!("Redid change ({label})."));
+                        self.write(cx, "", move |kb| kb.set_key(layer, &key, next));
+                        cx.notify();
+                    }
+                    return;
+                }
+                _ => {
+                    if let Ok(n) = k.parse::<usize>() && (1..=9).contains(&n) {
+                        let layers = self.view.as_ref().map_or(0, |v| v.layers);
+                        if n - 1 < layers {
+                            self.go_layer(n - 1);
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         if self.page == Page::Keymap {
             match k {
                 "left" => self.move_selection(-1.0, 0.0),
                 "right" => self.move_selection(1.0, 0.0),
                 "up" => self.move_selection(0.0, -1.0),
                 "down" => self.move_selection(0.0, 1.0),
+                "tab" => {
+                    if let Some(v) = &self.view {
+                        let mut order: Vec<usize> = v.placed.iter().map(|p| p.key).collect();
+                        order.sort_by(|&a, &b| {
+                            let (ka, kb) = (&v.keys[a], &v.keys[b]);
+                            (ka.y * 2.0).round().partial_cmp(&(kb.y * 2.0).round()).unwrap_or(std::cmp::Ordering::Equal).then_with(|| ka.x.total_cmp(&kb.x))
+                        });
+                        if !order.is_empty() {
+                            let cur = self.sel.and_then(|(l, ki)| (l == self.layer).then(|| order.iter().position(|&x| x == ki)).flatten());
+                            let next = match (cur, e.keystroke.modifiers.shift) {
+                                (Some(i), false) => (i + 1) % order.len(),
+                                (Some(i), true) => (i + order.len() - 1) % order.len(),
+                                (None, false) => 0,
+                                (None, true) => order.len() - 1,
+                            };
+                            self.sel = Some((self.layer, order[next]));
+                        }
+                    }
+                }
                 "escape" => {
                     self.sel = None;
+                    self.multi_sel.clear();
+                    self.key_search_focus = false;
                     self.zoom_mul = 1.0;
                 }
                 "pageup" => self.go_layer(self.layer.saturating_sub(1)),
@@ -1396,7 +1706,7 @@ impl Render for VialApp {
                 } else {
                     &self.lit
                 };
-                let c = Ctx { keys: &v.keys, placed: &v.placed, area: board_area, theme: t, layer: if self.page == Page::Tester { 0 } else { self.layer }, layers: v.layers, hover: self.hover, sel: self.sel, lit, ranks: &self.ranks };
+                let c = Ctx { keys: &v.keys, placed: &v.placed, area: board_area, theme: t, layer: if self.page == Page::Tester { 0 } else { self.preview_layer.unwrap_or(self.layer) }, layers: v.layers, hover: self.hover, sel: self.sel, lit, ranks: &self.ranks };
                 if self.mode == Mode::Flat || self.page == Page::Tester { scene::flat(&c) } else { scene::orbit(&c, self.cam) }
             }
             _ => vec![],
@@ -1524,8 +1834,9 @@ impl Render for VialApp {
 
         let mut dev_list = div().flex().flex_col().gap_1();
         for d in self.devices.clone() {
+            let on = self.device.as_ref().is_some_and(|cur| cur.path == d.path);
             let info = d.clone();
-            dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), false).id(format!("{:?}", d.path)), cx, move |s, cx| {
+            dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), on).id(format!("{:?}", d.path)), cx, move |s, cx| {
                 s.auto_connect = false;
                 s.connect(info.clone(), cx)
             }));
@@ -1604,6 +1915,7 @@ impl Render for VialApp {
                     .child(tap(chip(t, Some(ic::SAVE), "Save layout", false).id("save"), cx, |s, cx| s.save_file(cx)))
                     .child(tap(chip(t, Some(ic::OPEN), "Load layout", false).id("load"), cx, |s, cx| s.load_file(cx)))
                 .child(tap(chip(t, Some(ic::COPY), "Export PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
+                .child(tap(chip(t, Some(ic::SAVE), "Export keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
                     .child(if unlocked {
                         tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
                             if s.kb.is_some() {
@@ -1750,6 +2062,21 @@ impl Render for VialApp {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| s.on_key(e, cx)))
             .on_key_up(cx.listener(|s, e: &KeyUpEvent, _, cx| {
+                if s.recording && s.page == Page::Macros && let Some((code, t0)) = s.record_down.take() {
+                    let held = s.t - t0;
+                    let m = s.entry;
+                    if let Some(d) = s.draft.as_mut().and_then(|d| d.get_mut(m)) {
+                        if held >= 0.2 {
+                            d.push(MacroAction::Down(vec![code]));
+                            d.push(MacroAction::Delay(((held * 1000.0) as u32).clamp(200, 10_000)));
+                            d.push(MacroAction::Up(vec![code]));
+                        } else {
+                            d.push(MacroAction::Tap(vec![code]));
+                        }
+                    }
+                    cx.notify();
+                    return;
+                }
                 s.tester_key(e.keystroke.key.as_str(), false);
                 cx.notify();
             }))
@@ -1786,6 +2113,7 @@ impl Render for VialApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e: &MouseDownEvent, window, cx| {
+                    s.last_activity = s.t;
                     window.focus(&s.focus, cx);
                     if s.page != Page::Keymap || s.unlock.is_some() {
                         return;
@@ -1802,17 +2130,56 @@ impl Render for VialApp {
                         }
                         Some(kr) => {
                             s.go_layer(kr.0);
+                            if e.modifiers.control || e.modifiers.platform {
+                                if let Some(pos) = s.multi_sel.iter().position(|x| *x == kr) {
+                                    s.multi_sel.remove(pos);
+                                } else {
+                                    s.multi_sel.push(kr);
+                                }
+                            } else {
+                                s.multi_sel.clear();
+                            }
                             if s.sel != Some(kr) {
                                 s.zoom_mul = 1.0;
                             }
                             s.sel = Some(kr);
                             s.slot = Slot::Key;
                         }
-                        None if s.sel.is_some() && in_scene => s.sel = None,
+                        None if s.sel.is_some() && in_scene => {
+                            s.sel = None;
+                            s.multi_sel.clear();
+                        }
                         None if s.mode == Mode::Orbit && in_scene => s.drag = Some((p, s.cam)),
                         None => {}
                     }
                     cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                    if s.page != Page::Keymap || s.unlock.is_some() {
+                        return;
+                    }
+                    let p = (f32::from(e.position.x), f32::from(e.position.y));
+                    let (ax, ay, aw, ah) = s.scene_area;
+                    if p.0 < ax || p.0 > ax + aw || p.1 < ay || p.1 > ay + ah {
+                        return;
+                    }
+                    let Some(kr) = scene::hit(&s.faces, p) else { return };
+                    let Some(view) = s.view.as_mut() else { return };
+                    let Some(key) = view.keys.get(kr.1).cloned() else { return };
+                    let idx = s.undo_stack.iter().rposition(|(l, k, _, _)| *l == kr.0 && k.target == key.target);
+                    if let Some(i) = idx {
+                        let (layer, key, prev, next) = s.undo_stack.remove(i);
+                        view.snap.set(layer, &key, prev);
+                        s.engrave = Some((kr, s.t));
+                        let label = view.label(prev);
+                        s.redo_stack.push((layer, key.clone(), prev, next));
+                        s.say(Kind::Ok, format!("Undid key ({label})."));
+                        s.write(cx, "", move |kb| kb.set_key(layer, &key, prev));
+                        cx.notify();
+                    }
                 }),
             )
             .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
@@ -1842,7 +2209,13 @@ impl VialApp {
         let t = self.theme;
         let mut layer_row = div().flex().gap_2();
         for i in 0..layers {
-            layer_row = layer_row.child(tap(chip(t, None, format!("Layer {i}"), i == self.layer).id(("layer", i)), cx, move |s, _| s.go_layer(i)));
+            layer_row = layer_row.child(
+                tap(chip(t, None, format!("Layer {i}"), i == self.layer).id(("layer", i)), cx, move |s, _| s.go_layer(i))
+                    .on_hover(cx.listener(move |s, on: &bool, _, cx| {
+                        s.preview_layer = (*on).then_some(i);
+                        cx.notify();
+                    })),
+            );
         }
         let mode_row = div()
             .flex()
@@ -1896,12 +2269,30 @@ impl VialApp {
             Some(v) => (v.proto(), v.layers, Some(&v.ex)),
             None => (keycodes::proto(6), 0, None),
         };
-        let entries: Vec<(u16, String)> = match self.group {
-            "layers" => proto.layer_keys(layers),
-            "macro" => (0..ex.map_or(0, |e| e.macros.len().min(128)) as u16).map(|i| (proto.macro_ + i, format!("M{i}"))).collect(),
-            "custom" => ex.map(|e| e.custom_keys.iter().map(|k| (k.code, k.label.clone())).collect()).unwrap_or_default(),
-            "td" => (0..ex.map_or(0, |e| e.tap_dance.len()) as u16).map(|i| (proto.td + i, format!("TD({i})"))).collect(),
-            g => proto.in_group(g).filter(|k| !k.masked).map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") })).collect(),
+        let entries: Vec<(u16, String)> = if !self.key_search.is_empty() {
+            let q = self.key_search.to_lowercase();
+            let mut out: Vec<(u16, String)> = proto
+                .keycodes
+                .iter()
+                .filter(|k| !k.masked && (k.id.to_lowercase().contains(&q) || k.label.to_lowercase().contains(&q)))
+                .map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") }))
+                .collect();
+            out.extend(proto.layer_keys(layers).into_iter().filter(|(_, l)| l.to_lowercase().contains(&q)));
+            out.truncate(60);
+            out
+        } else {
+            match self.group {
+                "layers" => proto.layer_keys(layers),
+                "macro" => (0..ex.map_or(0, |e| e.macros.len().min(128)) as u16).map(|i| (proto.macro_ + i, format!("M{i}"))).collect(),
+                "custom" => ex.map(|e| e.custom_keys.iter().map(|k| (k.code, k.label.clone())).collect()).unwrap_or_default(),
+                "td" => (0..ex.map_or(0, |e| e.tap_dance.len()) as u16).map(|i| (proto.td + i, format!("TD({i})"))).collect(),
+                "special" => {
+                    let mut v: Vec<(u16, String)> = proto.in_group("special").filter(|k| !k.masked).map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") })).collect();
+                    v.push((0x5300, "Apple Fn".into()));
+                    v
+                }
+                g => proto.in_group(g).filter(|k| !k.masked).map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") })).collect(),
+            }
         };
         let mut grid = div().flex().flex_wrap().gap_1().content_start();
         for (n, (code, label)) in entries.into_iter().enumerate() {
@@ -2011,7 +2402,35 @@ impl VialApp {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().items_center().gap_2().child(icon(ic::KEYBOARD, 16.0, rgba(t.muted()))).child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child("Choose a key")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon(ic::KEYBOARD, 16.0, rgba(t.muted())))
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child("Choose a key"))
+                    .child(div().flex_1())
+                    .child(
+                        tap(
+                            div()
+                                .id("key-search")
+                                .w(px(220.0))
+                                .h(px(26.0))
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .rounded_md()
+                                .bg(rgba(t.panel()))
+                                .border_1()
+                                .border_color(rgba(if self.key_search_focus { t.text() } else { t.border() }))
+                                .text_xs()
+                                .text_color(rgba(if self.key_search.is_empty() { t.muted() } else { t.text() }))
+                                .child(if self.key_search.is_empty() { "Search keycodes… (Ctrl+F)".to_string() } else { self.key_search.clone() }),
+                            cx,
+                            |s, _| s.key_search_focus = !s.key_search_focus,
+                        ),
+                    ),
+            )
             .child(groups)
             .child(wrap_row)
             .child(div().id("picker-scroll").flex_1().overflow_y_scroll().child(match self.group {
@@ -2037,6 +2456,7 @@ pub fn window_id(_: &Window) -> isize {
 }
 
 fn main() {
+    let Ok(_instance) = std::net::TcpListener::bind("127.0.0.1:48921") else { return };
     gpui_kit::application().run(|cx: &mut App| {
         tray::init();
         cx.on_window_closed(|cx, _| {
@@ -2045,7 +2465,11 @@ fn main() {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1320.0), px(860.0)), cx);
+        let saved_bounds = Settings::load().win_bounds;
+        let bounds = match saved_bounds {
+            Some([x, y, w, h]) => Bounds::new(point(px(x as f32), px(y as f32)), size(px(w as f32), px(h as f32))),
+            None => Bounds::centered(None, size(px(1320.0), px(860.0)), cx),
+        };
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             is_resizable: false,
@@ -2058,13 +2482,19 @@ fn main() {
             .open_window(opts, |window, cx| {
                 let hwnd = window_id(window);
                 tray::quiet_keys(hwnd);
+                let app = cx.new(|cx| VialApp::new(hwnd, cx));
+                let weak = app.downgrade();
                 if cfg!(windows) {
-                    window.on_window_should_close(cx, move |_, _| {
+                    window.on_window_should_close(cx, move |w, cx| {
+                        let b = w.bounds();
+                        let _ = weak.update(cx, |s, _| {
+                            s.settings.win_bounds = Some([f32::from(b.origin.x) as i32, f32::from(b.origin.y) as i32, f32::from(b.size.width) as i32, f32::from(b.size.height) as i32]);
+                            s.settings.save();
+                        });
                         tray::hide(hwnd);
                         false
                     });
                 }
-                let app = cx.new(|cx| VialApp::new(hwnd, cx));
                 let handle = app.read(cx).focus.clone();
                 window.focus(&handle, cx);
                 app

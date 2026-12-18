@@ -3,14 +3,15 @@
 </p>
 
 <p align="center">
-  <b>A Rust rewrite of <a href="https://github.com/vial-kb/vial-gui">vial-gui</a>, the open-source keyboard configurator.</b><br>
-  Glass UI, 2D and layered 3D views, a live typing overlay, a firmware flasher and a tray icon. Runs on Windows and Linux.
+  <b>A fast, lightweight desktop app to remap your keyboard, set up macros, and control RGB lighting.</b><br>
+  Replaces the old Python Vial app with a single native program for Windows, Linux, and macOS.
 </p>
 
 <p align="center">
+  <a href="https://github.com/ImaEternal/vial-rust/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/ImaEternal/vial-rust?color=5b8cff"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-supported-0078d4">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-orange?logo=rust">
   <img alt="UI" src="https://img.shields.io/badge/UI-GPUI-5b8cff">
-  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%7C%20Linux-supported-0078d4">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
 </p>
 
@@ -18,102 +19,91 @@
   <img src="docs/img/keymap-3d.png" alt="Layered 3D keymap" width="860">
 </p>
 
+## What this is
+
+Most custom mechanical keyboards let you change what every key does without needing to write code or reflash firmware every time. Vial is the app that talks to your keyboard over USB so you can swap keys, build shortcuts, record macros, and change lighting on the spot. Your changes are saved straight onto the keyboard itself, so they work on any computer you plug it into.
+
+This is a ground-up Rust rewrite of the original Python `vial-gui` app. It starts fast, needs no Python or extra runtime installed, and works with Vial, VIA, and XAP keyboards.
+
 ## Install
 
 | System | Download | How |
 |---|---|---|
-| Windows 10/11 | `Vial-Installer.exe` from [Releases](../../releases/latest) | Double-click it. It installs for your user only and doesn't ask for admin rights. |
+| Windows 10/11 | `Vial-Installer.exe` from [Releases](../../releases/latest) | Double-click it. Installs for your user only, no admin prompt. |
+| macOS 11+ | `Vial-macOS.dmg` from [Releases](../../releases/latest) | Open the disk image and drag Vial to Applications. |
 | Linux x86-64 | `vial-linux-x86_64.tar.gz` from [Releases](../../releases/latest) | `tar xzf vial-linux-x86_64.tar.gz && ./vial-linux-x86_64/install.sh` |
 
-On Linux the installer prints one `sudo` command. Run it once. It adds a udev rule so Vial can talk to your keyboard and flash it without root.
+On Linux, the installer prints one `sudo` command. Run it once so Vial can talk to your keyboard and flash firmware without needing root.
 
-After that Vial updates itself. See [Updates](#updates).
+After the first install, Vial checks for updates on its own.
 
-## What it does
+## What you can do
 
-### Layers and keys
+### Remap keys and layers
 
-You can view the keymap flat or as a 3D stack of layers. Pick a layer and it rises to the top of the stack while its legends fade in. Every layer keeps its legends, so nothing goes blank while you switch.
+Plug in your keyboard and it shows up automatically (even if you plug in a new board while Vial is already open). You can view your layout flat in 2D or as a 3D stack of layers. Hover a layer button to peek at what is on it, or click a key to zoom in and pick a new action.
+
+- `Ctrl+click` (or `Cmd+click` on Mac) lets you select several keys at once and assign them together.
+- Middle-click any key to undo your last change to it, or use `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` on Mac) to step back and forward.
+- `Ctrl+F` searches all keycodes by name.
+- `Tab` and `Shift+Tab` step through keys one by one.
+- `Ctrl+O` opens a saved `.vil` or `.json` layout, `Ctrl+S` saves one, and `Ctrl+P` exports a printable PDF.
 
 ![Switching layers in 3D](docs/img/layers.gif)
 
-Click a key and the view zooms in on it. The rest dims behind a lime frame and the new legend is engraved onto the key. Scroll to zoom and press `Esc` to go back. If you click a key on a lower layer, that layer comes to the top first, so a click never edits a layer you weren't looking at.
-
 ![Zoom and engrave](docs/img/zoom.gif)
 
-### Use cases
+### Quick presets
 
-Common layouts are ready made. Open **Choose a key → Use cases** and apply one to the selected layer: Vim arrows on `H J K L`, a number pad under the right hand, media keys on the F row, Caps Lock as Ctrl or Escape, or no Windows keys for gaming.
-
-**Reset layer** puts a layer back the way it was when you connected. It asks twice.
+If you don't want to build a layer from scratch, open **Choose a key → Use cases** for ready-made setups: Vim arrows on `H J K L`, a numpad under your right hand, media keys on the F row, Caps Lock as Ctrl or Escape, or disabling the Windows key for gaming.
 
 ![Use cases](docs/img/use-cases.gif)
 
 ![Use cases in the picker](docs/img/use-cases.png)
 
-### Tester
+### Test your keys and switches
 
-The tester tab has two tests:
+The **Tester** tab gives you two ways to check your board:
 
-- **Typing test** shows the keys your computer receives and keeps them lit until you clear them.
-- **Switch test** reads the keyboard's own switch matrix. The keyboard has to be unlocked.
+- **Typing test**: shows every key your computer receives and keeps it lit until you clear it.
+- **Switch test**: reads the keyboard's switch matrix directly so you can spot dead switches or chatter (requires unlocking the board first).
 
 ![Typing test](docs/img/tester.gif)
 
 ![Tester](docs/img/tester.png)
 
-### QMK Toolbox
+### Built-in firmware flasher
 
-Flashing is built in, so you don't need a second program. Vial finds keyboards sitting in a bootloader (Atmel DFU, QMK HID, Massdrop, STM32, APM32, GD32V, AT32, Kiibohd, WB32, Teensy, Caterina, bootloadHID, RP2040 UF2), picks the right command, runs it and shows the output. It can also show the firmware's debug console.
+You don't need a separate flashing tool. When a board is in bootloader mode (Atmel DFU, QMK HID, Massdrop, STM32, APM32, GD32V, AT32, Kiibohd, WB32, Teensy, Caterina, bootloadHID, or RP2040 UF2), Vial detects it, picks the right flasher, and shows the live output and debug console.
 
-You can hide the tab in **Preferences**. On Windows, Vial downloads the same flashing programs QMK Toolbox ships (`dfu-programmer`, `dfu-util`, `avrdude`, `hid_bootloader_cli`, `mdloader`, `wb32-dfu-updater_cli`, `teensy_loader_cli`, `bootloadHID`) the first time you flash, or when you press **Install flash tools**. **Install USB drivers** runs QMK's driver installer, which DFU bootloaders need once. On Linux, install the programs with your package manager. UF2 boards need nothing extra.
+On Windows, Vial can download the flashing tools and run the QMK USB driver installer for you from the **QMK Toolbox** tab. You can also hide that tab in **Preferences** if you never flash firmware.
 
 ![QMK Toolbox](docs/img/toolbox.png)
 
-### Preferences
+### KeyPeek live overlay and tray
 
-Key labels for QWERTY, AZERTY, QWERTZ, Dvorak and Colemak (the keys still send the same codes), hex codes under the legends, the Toolbox switch and the update settings. Light or dark follows your system.
+Turn on **KeyPeek overlay** in **Preferences** to float a transparent mini-keyboard above your taskbar that lights up as you type and fades away when you stop. Mouse clicks pass right through it, and it hides itself when Vial is in front or when you are in a full-screen game.
+
+- Works out of the box on your base layer with any keyboard.
+- With the [`keypeek_layer_notify`](https://github.com/srwi/qmk-modules) QMK module, it also follows layer switches live.
+
+On Windows, closing the window minimizes Vial to the system tray. You can also turn on **Start Vial when Windows starts** in Preferences.
 
 ![Preferences](docs/img/preferences.png)
 
-### KeyPeek overlay and tray
+### VIA, XAP, and Mac support
 
-Turn on **KeyPeek overlay** in Preferences and your keyboard's keys float above the taskbar, centred on the screen. You only see the keys. There's no panel or title bar, and mouse clicks go straight through. Keys light up lime as you type, and the overlay fades out a moment after you stop and comes back when you type again. A size slider in Preferences shows a live preview of where it will sit.
+- **VIA keyboards**: boards with plain VIA firmware show up in the device list. If Vial doesn't already have a profile for your board, it asks for the keyboard's `.json` definition file once and remembers it.
+- **XAP keyboards**: boards running QMK XAP show up with `(XAP)` in the sidebar and load their layout straight from the keyboard.
+- **macOS**: supports `Cmd` shortcuts (`Cmd+O`, `Cmd+S`, `Cmd+P`, `Cmd+F`, `Cmd+Z`, `Cmd+Q`), system dark mode, and the `Apple Fn` (`0x5300` / `AP_FN`) keycode for QMK Apple Fn builds or Karabiner Elements setups.
 
-The overlay stays hidden while Vial's own window is in front and in full-screen games and apps. Once enabled it keeps running in the background, including from the tray. It uses the same layout and legends as the editor, with a glass effect on the lit keys.
+### Macros, lighting, and advanced features
 
-- It works with any connected keyboard and follows the keys you hold on the computer (the base layer).
-- With the [`keypeek_layer_notify`](https://github.com/srwi/qmk-modules) firmware module it also follows layer changes live, and transparent keys resolve through the layers below. Preferences has a button that copies the four setup steps. The idea comes from [KeyPeek](https://github.com/srwi/keypeek). This is a Rust version in Vial's style.
-
-On Windows, closing the window sends Vial to the system tray. Click the tray icon to bring it back, or right-click for Show, Preferences, Check for updates and Quit.
-
-### VIA-only keyboards
-
-Boards that run plain VIA firmware work through layout profiles. A profile is a JSON file, either built in (the `profiles/` folder) or in your own `Vial/profiles` folder. See [profiles/README.md](profiles/README.md) to add one.
-
-### XAP keyboards
-
-Boards running QMK's experimental XAP firmware show up in the device list with "(XAP)" after the name. Vial reads the layout from the board itself, so no profile is needed. You can view and change keys. Writes need the board unlocked: hold the unlock keys when asked, then try again.
-
-### Macros
-
-Build a macro from steps: type text, tap keys, hold and release keys, wait, or record keys straight from your keyboard. **Paste as text** adds whatever is on your clipboard as a new step, and `Ctrl+V` pastes into a text step. A meter shows how much of the board's macro space you have used.
+Build macros from typed text, key taps, holds, delays, or live key recording (holding a key for 200ms+ records a press-and-hold instead of a tap). Vial also supports **Tap Dance**, **Combos**, **Key Overrides**, **Alt Repeat**, **QMK Settings**, **VialRGB / underglow / backlight**, bulk JSON copy/paste, and exporting QMK `keymap.c` files.
 
 ![Editing a macro](docs/img/macros.gif)
 
-![Macros page](docs/img/macros.png)
-
-### Lighting
-
-VialRGB, underglow and backlight live on one page. Brightness stops at the maximum your keyboard reports, and nothing above it is written.
-
 ![Lighting](docs/img/lighting.gif)
-
-![Lighting page](docs/img/lighting.png)
-
-### Tap dance, combos and the rest
-
-One key, up to four actions, depending on how you tap or hold it. Combos, key overrides, alt repeat and QMK settings each have their own page.
 
 ![Tap dance](docs/img/tap-dance.png)
 
@@ -123,59 +113,26 @@ One key, up to four actions, depending on how you tap or hold it. Combos, key ov
 
 ![QMK settings](docs/img/qmk-settings.png)
 
-### Everything else
-
-Keymap, macros (with key recording), tap dance, combos, key overrides, alt repeat, QMK settings, lighting (VialRGB, underglow, backlight), unlock and lock, `.vil` save and load, a printable PDF of every layer, layout options, and an `Any` box that accepts typed keycodes such as `LCTL(KC_C)` or `MO(1)`.
-
-## Updates
-
-Vial checks the latest GitHub release each time it starts. You can turn that off. If there's a newer version, a prompt offers to install it with **Install** or **Later**, and the same option lives in **Preferences**. Installing downloads the installer for your system, starts it and closes Vial. The installer ends every running copy of Vial, including one hidden in the tray, replaces the app, removes files left by older versions and reopens Vial.
-
-## Status
-
-| Area | State |
-|---|---|
-| Connection, definition, keymap, layout options | verified on hardware |
-| Macros, tap dance, combos, overrides, alt repeat, QMK settings, lighting, unlock, switch test | byte-level tests; writes not yet verified on hardware |
-| Layer presets, Reset layer | checked on the demo keyboard; hardware writes use the same path as key edits |
-| KeyPeek overlay, tray menu | typing overlay and close-to-tray checked; not yet tried with KeyPeek firmware or the tray menu |
-| QMK Toolbox | flashing checked on an ATmega32U4 DFU board; other bootloaders only have unit-tested flash plans |
-| VIA-only keyboards | unit-tested with a mock board; not yet tried on hardware |
-| XAP keyboards | unit-tested with a mock board; not yet tried on hardware |
-| Windows installer and updater | working |
-| Linux build, installer and updater | built by CI; not yet run on a real Linux desktop (no glass backdrop there, and icons are plain symbols) |
-
-## Project layout
-
-```
-crates/vial-core       Vial/VIA protocol: HID transport, definition, KLE parser, keymap
-crates/vial-toolbox    Bootloader detection, flash commands, firmware console
-crates/vial-app        GPUI application
-crates/vial-installer  Windows installer that embeds the release app
-packaging/linux        install.sh, desktop entry, udev rules
-profiles               Layout profiles for VIA-only keyboards
-```
-
-## Build
+## Build from source
 
 ```sh
-cargo test -p vial-core -p vial-toolbox
-cargo run  -p vial-app
+cargo test --workspace
+cargo run -p vial-app
 
-# Windows installer (embeds the release app)
+# Windows installer
 cargo build -p vial-app --release
 VIAL_PAYLOAD=$PWD/target/release/vial-app.exe cargo build -p vial-installer --release
 ```
 
-You need a recent stable Rust toolchain. On Windows that also means the MSVC build tools. On Linux, the package list is in `.github/workflows/release.yml`.
+Requires a recent stable Rust toolchain (MSVC build tools on Windows; GTK/HID dev libs in `.github/workflows/release.yml` on Linux).
 
 ## Credits
 
-- [vial-kb/vial-gui](https://github.com/vial-kb/vial-gui) for the original application and protocol (GPL-2.0-or-later).
-- [GPUI](https://gpui.rs), Zed's GPU UI framework.
-- [KeyPeek](https://github.com/srwi/keypeek) for the live-layer protocol the overlay speaks.
-- [QMK Toolbox](https://github.com/qmk/qmk_toolbox) for the bootloader IDs and flash commands the toolbox tab follows.
+- [vial-kb/vial-gui](https://github.com/vial-kb/vial-gui) for the original Vial app and protocol (GPL-2.0-or-later).
+- [GPUI](https://gpui.rs) for the GPU UI framework.
+- [KeyPeek](https://github.com/srwi/keypeek) for the live-layer overlay protocol.
+- [QMK Toolbox](https://github.com/qmk/qmk_toolbox) for bootloader IDs and flash commands.
 
 ## License
 
-GPL-3.0-or-later. vial-gui is GPL-2.0-or-later, which allows this. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -72,11 +72,17 @@ pub struct Settings {
     pub keypeek: bool,
 
     pub peek_size: u8,
+
+    pub auto_lock_mins: u16,
+
+    pub win_bounds: Option<[i32; 4]>,
+
+    pub autostart: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, toolbox: true, keypeek: false, peek_size: 60 }
+        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false }
     }
 }
 
@@ -103,6 +109,14 @@ impl Settings {
                 "toolbox" => s.toolbox = v != "false",
                 "keypeek" => s.keypeek = v == "true",
                 "peek_size" => s.peek_size = v.parse::<u8>().unwrap_or(60).clamp(30, 95),
+                "auto_lock_mins" => s.auto_lock_mins = v.parse::<u16>().unwrap_or(0),
+                "win_bounds" => {
+                    let nums: Vec<i32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+                    if nums.len() == 4 && nums[2] >= 640 && nums[3] >= 480 {
+                        s.win_bounds = Some([nums[0], nums[1], nums[2], nums[3]]);
+                    }
+                }
+                "autostart" => s.autostart = v == "true",
                 _ => {}
             }
         }
@@ -111,7 +125,8 @@ impl Settings {
 
     fn render(&self) -> String {
         let theme = match self.theme { ThemeMode::Auto => "auto", ThemeMode::Dark => "dark", ThemeMode::Light => "light" };
-        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\n", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size)
+        let wb = self.win_bounds.map(|b| format!("win_bounds={},{},{},{}\n", b[0], b[1], b[2], b[3])).unwrap_or_default();
+        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart)
     }
 
     pub fn save(&self) {
@@ -124,13 +139,31 @@ impl Settings {
     }
 }
 
+#[cfg(windows)]
+pub fn set_autostart(on: bool) {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok((key, _)) = hkcu.create_subkey("Software\\Microsoft\\CurrentVersion\\Run") {
+        if on {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = key.set_value("Vial", &format!("\"{}\"", exe.display()));
+            }
+        } else {
+            let _ = key.delete_value("Vial");
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_autostart(_: bool) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn round_trips() {
-        let s = Settings { theme: ThemeMode::Light, lang: Lang::Dvorak, auto_update: false, show_hex: true, toolbox: false, keypeek: true, peek_size: 45 };
+        let s = Settings { theme: ThemeMode::Light, lang: Lang::Dvorak, auto_update: false, show_hex: true, toolbox: false, keypeek: true, peek_size: 45, ..Settings::default() };
         let back = Settings::parse(&s.render());
         assert_eq!((back.theme, back.lang, back.auto_update, back.show_hex, back.toolbox, back.keypeek), (ThemeMode::Light, Lang::Dvorak, false, true, false, true));
         assert_eq!(back.peek_size, 45);

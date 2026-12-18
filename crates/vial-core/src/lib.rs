@@ -18,6 +18,7 @@ pub const BUFFER_FETCH_CHUNK: usize = 28;
 const USAGE_PAGE: u16 = 0xFF60;
 const USAGE: u16 = 0x61;
 const VIAL_SERIAL_MAGIC: &str = "vial:f64c2b3c";
+const BOOTLOADER_SERIAL_MAGIC: &str = "vibl:d4f8159c";
 
 const CMD_VIA_GET_PROTOCOL_VERSION: u8 = 0x01;
 const CMD_VIA_GET_KEYBOARD_VALUE: u8 = 0x02;
@@ -64,12 +65,23 @@ impl Transport for HidTransport {
             if self.0.write(&buf).ok() != Some(MSG_LEN + 1) {
                 continue;
             }
-            let mut out = [0u8; MSG_LEN];
+            let mut raw = [0u8; MSG_LEN + 1];
 
-            while matches!(self.0.read_timeout(&mut out, 500), Ok(n) if n > 0) {
+            while let Ok(n) = self.0.read_timeout(&mut raw, 500) {
+                if n == 0 {
+                    break;
+                }
+                let mut out = [0u8; MSG_LEN];
+                if n == MSG_LEN + 1 && raw[0] == 0 {
+                    out.copy_from_slice(&raw[1..]);
+                } else {
+                    let len = n.min(MSG_LEN);
+                    out[..len].copy_from_slice(&raw[..len]);
+                }
                 if !peek::is_push(&out) {
                     return Ok(out);
                 }
+                raw = [0u8; MSG_LEN + 1];
             }
         }
         Err(Error::NoResponse)
@@ -98,6 +110,9 @@ pub fn enumerate(api: &hidapi::HidApi) -> Vec<DeviceInfo> {
         .filter_map(|d| {
             let xap = d.usage_page() == xap::USAGE_PAGE && d.usage() == xap::USAGE;
             if !xap && !(d.usage_page() == USAGE_PAGE && d.usage() == USAGE) {
+                return None;
+            }
+            if !xap && d.serial_number().is_some_and(|s| s.contains(BOOTLOADER_SERIAL_MAGIC)) {
                 return None;
             }
             let product = format!("{} {}", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("")).trim().to_owned();
@@ -221,12 +236,15 @@ impl Keyboard {
         let r = dev.exchange(&[CMD_VIA_VIAL_PREFIX, CMD_VIAL_GET_KEYBOARD_ID])?;
         let vial_protocol = u32::from_le_bytes(r[0..4].try_into().unwrap()) as i32;
         let keyboard_id = u64::from_le_bytes(r[4..12].try_into().unwrap());
-        if ![-1, 9].contains(&via_protocol) || !(-1..=6).contains(&vial_protocol) {
+        if !(via_protocol == -1 || (9..=12).contains(&via_protocol)) || !(-1..=6).contains(&vial_protocol) {
             return Err(Error::Protocol { via: via_protocol, vial: vial_protocol });
         }
 
         let r = dev.exchange(&[CMD_VIA_VIAL_PREFIX, CMD_VIAL_GET_SIZE])?;
         let mut left = u32::from_le_bytes(r[0..4].try_into().unwrap()) as usize;
+        if left > 1024 * 1024 {
+            return Err(Error::Definition("definition too large".into()));
+        }
         let mut payload = Vec::with_capacity(left);
         let mut block = 0u32;
         while left > 0 {
@@ -241,6 +259,9 @@ impl Keyboard {
         lzma_rs::xz_decompress(&mut payload.as_slice(), &mut json)
             .or_else(|_| lzma_rs::lzma_decompress(&mut payload.as_slice(), &mut json))
             .map_err(|e| Error::Definition(format!("{e:?}")))?;
+        if json.len() > 10 * 1024 * 1024 {
+            return Err(Error::Definition("decompressed definition too large".into()));
+        }
         let definition: serde_json::Value = serde_json::from_slice(&json).map_err(|e| Error::Definition(e.to_string()))?;
 
         Self::finish(Self::from_definition(dev, definition, via_protocol, vial_protocol, keyboard_id)?)

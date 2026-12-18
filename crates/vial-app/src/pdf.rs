@@ -4,6 +4,7 @@ pub struct KeyBox {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    pub poly: Vec<(f32, f32)>,
     pub label: String,
 }
 
@@ -11,26 +12,39 @@ fn escape(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii() && !c.is_control() { c } else { '?' }).flat_map(|c| if matches!(c, '(' | ')' | '\\') { vec!['\\', c] } else { vec![c] }).collect()
 }
 
-pub fn keymap(title: &str, layers: &[Vec<KeyBox>]) -> Vec<u8> {
+pub fn keymap_pages(pages: &[(String, Vec<KeyBox>)]) -> Vec<u8> {
     const W: f32 = 842.0;
     const H: f32 = 595.0;
     const M: f32 = 40.0;
-    let mut objs: Vec<String> = vec![String::new(); 3 + layers.len() * 2];
+    let mut objs: Vec<String> = vec![String::new(); 3 + pages.len() * 2];
     objs[0] = "<< /Type /Catalog /Pages 2 0 R >>".into();
-    let kids: String = (0..layers.len()).map(|i| format!("{} 0 R ", 5 + i * 2)).collect();
-    objs[1] = format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", layers.len());
+    let kids: String = (0..pages.len()).map(|i| format!("{} 0 R ", 5 + i * 2)).collect();
+    objs[1] = format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len());
     objs[2] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into();
-    for (n, keys) in layers.iter().enumerate() {
+    for (n, (heading, keys)) in pages.iter().enumerate() {
         let (mut x1, mut y1) = (0.1f32, 0.1f32);
         for k in keys {
             x1 = x1.max(k.x + k.w);
             y1 = y1.max(k.y + k.h);
+            for (px, py) in &k.poly {
+                x1 = x1.max(*px);
+                y1 = y1.max(*py);
+            }
         }
         let unit = ((W - 2.0 * M) / x1).min((H - 2.0 * M - 20.0) / y1);
-        let mut c = format!("BT /F1 14 Tf {M} {} Td ({}) Tj ET\n0.5 w\n", H - M + 8.0, escape(&format!("{title} - layer {n}")));
+        let mut c = format!("BT /F1 14 Tf {M} {} Td ({}) Tj ET\n0.5 w\n", H - M + 8.0, escape(heading));
         for k in keys {
             let (x, y, w, h) = (M + k.x * unit, H - M - 20.0 - (k.y + k.h) * unit, k.w * unit, k.h * unit);
-            c += &format!("{x:.2} {y:.2} {w:.2} {h:.2} re S\n");
+            if k.poly.len() >= 3 {
+                for (i, (px, py)) in k.poly.iter().enumerate() {
+                    let sx = M + px * unit;
+                    let sy = H - M - 20.0 - py * unit;
+                    c += &format!("{sx:.2} {sy:.2} {} ", if i == 0 { "m" } else { "l" });
+                }
+                c += "h S\n";
+            } else {
+                c += &format!("{x:.2} {y:.2} {w:.2} {h:.2} re S\n");
+            }
             let label: String = k.label.chars().take(((w / 4.5) as usize).max(3)).collect();
             if !label.is_empty() {
                 c += &format!("BT /F1 8 Tf {:.2} {:.2} Td ({}) Tj ET\n", x + 3.0, y + h / 2.0 - 3.0, escape(&label));
@@ -61,8 +75,8 @@ mod tests {
 
     #[test]
     fn writes_a_page_per_layer() {
-        let k = |l: &str| vec![KeyBox { x: 0.0, y: 0.0, w: 1.0, h: 1.0, label: l.into() }];
-        let pdf = keymap("Demo (65%)", &[k("A"), k("B)")]);
+        let k = |l: &str| vec![KeyBox { x: 0.0, y: 0.0, w: 1.0, h: 1.0, poly: vec![], label: l.into() }];
+        let pdf = keymap_pages(&[("Demo - layer 0".into(), k("A")), ("Demo - layer 1".into(), k("B)"))]);
         let s = String::from_utf8(pdf).unwrap();
         assert!(s.starts_with("%PDF-1.4") && s.trim_end().ends_with("%%EOF"));
         assert_eq!(s.matches("/Type /Page ").count(), 2);

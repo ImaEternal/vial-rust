@@ -179,6 +179,24 @@ impl VialApp {
                         s.set_page(crate::Page::Prefs, cx);
                     }
                 }))
+                .child(row("Startup", "Launch Vial automatically when you sign in."))
+                .child(tap(toggle(t, "Start Vial when Windows starts", st.autostart).id("p-auto"), cx, |s, _| {
+                    s.settings.autostart = !s.settings.autostart;
+                    crate::settings::set_autostart(s.settings.autostart);
+                    s.settings.save();
+                }))
+                .child(row("Auto-lock", "Locks an unlocked keyboard again after being idle."))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .children([(0u16, "Off"), (5, "5 min"), (15, "15 min"), (30, "30 min")].into_iter().map(|(m, label)| {
+                            tap(chip(t, None, label, st.auto_lock_mins == m).id(("alock", m as usize)), cx, move |s, _| {
+                                s.settings.auto_lock_mins = m;
+                                s.settings.save();
+                            })
+                        })),
+                )
                 .child(row("Updates", "Vial checks GitHub for a newer release and installs it for you."))
                 .child(tap(toggle(t, "Check for updates when Vial starts", st.auto_update).id("p-up"), cx, |s, _| {
                     s.settings.auto_update = !s.settings.auto_update;
