@@ -43,6 +43,7 @@ pub mod ic {
     pub const TEXT: &str = "\u{E8D2}";
     pub const CLOCK: &str = "\u{E916}";
     pub const DEVICE: &str = "\u{E964}";
+    pub const EDIT: &str = "\u{E70F}";
 }
 
 #[cfg(not(windows))]
@@ -77,6 +78,7 @@ pub mod ic {
     pub const TEXT: &str = "≡";
     pub const CLOCK: &str = "◔";
     pub const DEVICE: &str = "⌨";
+    pub const EDIT: &str = "✎";
 }
 
 pub fn a(rgb: u32, alpha: f32) -> Rgba {

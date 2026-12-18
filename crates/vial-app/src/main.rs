@@ -14,6 +14,7 @@ mod scene;
 mod tester;
 mod toolbox;
 mod tray;
+mod tutorial;
 mod updater;
 mod theme;
 mod ui;
@@ -232,6 +233,11 @@ pub struct VialApp {
     pub tab: usize,
     pub draft: Option<Vec<Vec<MacroAction>>>,
     pub editing_text: Option<(usize, usize)>,
+    pub macro_editor: Option<(usize, String)>,
+    pub macro_editor_err: Option<String>,
+    pub tutorial: Option<usize>,
+    pub tutorial_prev_device: Option<DeviceInfo>,
+    pub tip: Option<&'static str>,
     pub unlock: Option<UnlockUi>,
 
     pub unlock_ask: bool,
@@ -427,6 +433,7 @@ fn profiles() -> Vec<vial_core::Profile> {
 impl VialApp {
     fn new(hwnd: isize, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
+        let tutorial = if settings.tutorial_done { None } else { Some(0) };
         let dark = match settings.theme {
             ThemeMode::Auto => system_dark(),
             ThemeMode::Dark => true,
@@ -473,6 +480,11 @@ impl VialApp {
             tab: 0,
             draft: None,
             editing_text: None,
+            macro_editor: None,
+            macro_editor_err: None,
+            tutorial,
+            tutorial_prev_device: None,
+            tip: None,
             unlock: None,
             unlock_ask: false,
             update_prompt: false,
@@ -533,7 +545,7 @@ impl VialApp {
                         s.devices = devs;
                         cx.notify();
                     }
-                    if s.auto_connect {
+                    if s.auto_connect && s.tutorial.is_none() {
                         let known = profiles();
                         if let Some(d) = s.devices.iter().find(|d| d.is_vial || d.xap || known.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).cloned() {
                             s.auto_connect = false;
@@ -1611,6 +1623,66 @@ impl VialApp {
             cx.notify();
             return;
         }
+        if let Some(step) = self.tutorial {
+            match k {
+                "escape" => self.finish_tutorial(cx),
+                "left" => self.tutorial_go(step.saturating_sub(1), cx),
+                "right" | "enter" | "space" => self.tutorial_go(step + 1, cx),
+                _ => {}
+            }
+            return;
+        }
+        if let Some((_, buf)) = self.macro_editor.as_mut() {
+            let mut changed = false;
+            match k {
+                "v" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
+                    if let Some(clip) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                        buf.push_str(&clip);
+                        changed = true;
+                    }
+                }
+                "c" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(buf.clone()));
+                }
+                "a" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
+                    buf.clear();
+                    changed = true;
+                }
+                "backspace" => {
+                    changed = buf.pop().is_some();
+                }
+                "enter" => {
+                    buf.push('\n');
+                    changed = true;
+                }
+                "tab" => {
+                    buf.push_str("  ");
+                    changed = true;
+                }
+                "space" => {
+                    buf.push(' ');
+                    changed = true;
+                }
+                "escape" => {
+                    self.macro_editor = None;
+                    self.macro_editor_err = None;
+                }
+                _ => {
+                    if !e.keystroke.modifiers.control
+                        && !e.keystroke.modifiers.platform
+                        && let Some(c) = e.keystroke.key_char.as_deref().filter(|c| c.chars().all(|ch| !ch.is_control()))
+                    {
+                        buf.push_str(c);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                self.macro_editor_err = None;
+            }
+            cx.notify();
+            return;
+        }
         if let (Some((m, ai)), Some(d)) = (self.editing_text, self.draft.as_mut()) {
             if let Some(MacroAction::Text(t)) = d.get_mut(m).and_then(|x| x.get_mut(ai)) {
                 match k {
@@ -1916,22 +1988,26 @@ impl Render for VialApp {
 
 
         let mut dev_list = div().flex().flex_col().gap_1();
-        for d in self.devices.clone() {
-            let on = self.device.as_ref().is_some_and(|cur| cur.path == d.path);
-            let info = d.clone();
-            dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), on).id(format!("{:?}", d.path)), cx, move |s, cx| {
+        if self.tutorial.is_none() {
+            for d in self.devices.clone() {
+                let on = self.device.as_ref().is_some_and(|cur| cur.path == d.path);
+                let info = d.clone();
+                dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), on).id(format!("{:?}", d.path)), cx, move |s, cx| {
+                    s.auto_connect = false;
+                    s.connect(info.clone(), cx)
+                }));
+            }
+        }
+        if self.settings.show_demo || self.tutorial.is_some() {
+            let demo_on = self.view.as_ref().is_some_and(|v| v.demo);
+            dev_list = dev_list.child(tap(chip(t, Some(ic::KEYBOARD), "Demo keyboard", demo_on).id("demo"), cx, |s, cx| {
                 s.auto_connect = false;
-                s.connect(info.clone(), cx)
+                s.use_keyboard(Keyboard::demo());
+                s.device = None;
+                s.sync_peek(cx);
+                s.say(Kind::Info, "Showing the demo keyboard.");
             }));
         }
-        let demo_on = self.view.as_ref().is_some_and(|v| v.demo);
-        dev_list = dev_list.child(tap(chip(t, Some(ic::KEYBOARD), "Demo keyboard", demo_on).id("demo"), cx, |s, cx| {
-            s.auto_connect = false;
-            s.use_keyboard(Keyboard::demo());
-            s.device = None;
-            s.sync_peek(cx);
-            s.say(Kind::Info, "Showing the demo keyboard.");
-        }));
         let counts = |p: Page| -> Option<usize> {
             let e = &self.view.as_ref()?.ex;
             Some(match p {
@@ -1950,6 +2026,19 @@ impl Render for VialApp {
             let on = self.page == p;
             let empty = counts(p) == Some(0);
             let ink = rgba(if on { t.on_ink() } else if empty { t.muted() } else { t.text() });
+            let nav_tip: &'static str = match p {
+                Page::Keymap => "Edit layers, assign keys, and inspect the 3D board",
+                Page::Macros => "Build text/key macros, record live, or edit JSON via pencil icon",
+                Page::TapDance => "Assign tap, hold, double-tap, and tap-hold actions to one key",
+                Page::Combos => "Trigger a keycode by pressing multiple keys together",
+                Page::Overrides => "Change a key's output when specific modifiers are held",
+                Page::AltRepeat => "Customize alternate repeat-key pairs",
+                Page::Settings => "Tune QMK firmware settings, Keychron controls, and battery",
+                Page::Lighting => "Adjust VialRGB, underglow, and backlight",
+                Page::Tester => "Test keys live in Typing mode or raw PCB switches in Matrix mode",
+                Page::Toolbox => "Flash firmware, convert QMK folders, or extract vial.json",
+                Page::Prefs => "Layouts, KeyPeek overlay, auto-lock, updates, and replay tutorial",
+            };
             nav = nav.child(
                 tap(
                     div()
@@ -1965,6 +2054,14 @@ impl Render for VialApp {
                         .text_color(ink)
                         .bg(rgba(if on { t.chip_on() } else { 0 }))
                         .hover(move |s| if on { s } else { s.bg(rgba(t.panel())) })
+                        .on_hover(cx.listener(move |s, h: &bool, _, cx| {
+                            if *h {
+                                s.tip = Some(nav_tip);
+                            } else if s.tip == Some(nav_tip) {
+                                s.tip = None;
+                            }
+                            cx.notify();
+                        }))
                         .child(icon(p.icon(), 16.0, ink))
                         .child(div().flex_1().child(p.name()))
                         .when(empty, |d| d.child(div().text_xs().child("n/a"))),
@@ -2001,25 +2098,46 @@ impl Render for VialApp {
                         div()
                             .flex()
                             .gap_1()
-                            .child(tap(chip(t, Some(ic::SAVE), "Save", false).id("save").flex_1(), cx, |s, cx| s.save_file(cx)))
-                            .child(tap(chip(t, Some(ic::OPEN), "Load", false).id("load").flex_1(), cx, |s, cx| s.load_file(cx))),
+                            .child(tap(chip(t, Some(ic::SAVE), "Save", false).id("save").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Save layout backup (.vil or .json) · Ctrl+S") } else if s.tip == Some("Save layout backup (.vil or .json) · Ctrl+S") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.save_file(cx)))
+                            .child(tap(chip(t, Some(ic::OPEN), "Load", false).id("load").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Load a .vil or VIA .json layout · Ctrl+O") } else if s.tip == Some("Load a .vil or VIA .json layout · Ctrl+O") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.load_file(cx))),
                     )
                     .child(
                         div()
                             .flex()
                             .gap_1()
-                            .child(tap(chip(t, Some(ic::COPY), "PDF", false).id("pdf").flex_1(), cx, |s, cx| s.export_pdf(cx)))
-                            .child(tap(chip(t, Some(ic::COPY), "SVG", false).id("svg").flex_1(), cx, |s, cx| s.export_svg(cx))),
+                            .child(tap(chip(t, Some(ic::COPY), "PDF", false).id("pdf").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Export printable keymap PDF") } else if s.tip == Some("Export printable keymap PDF") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.export_pdf(cx)))
+                            .child(tap(chip(t, Some(ic::COPY), "SVG", false).id("svg").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Export crisp vector SVG keymap diagram") } else if s.tip == Some("Export crisp vector SVG keymap diagram") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.export_svg(cx))),
                     )
                     .child(
                         div()
                             .flex()
                             .gap_1()
-                            .child(tap(chip(t, None, "keymap.c", false).id("export-c").flex_1(), cx, |s, cx| s.export_c(cx)))
-                            .child(tap(chip(t, None, "vial.json", false).id("export-vial").flex_1(), cx, |s, cx| s.export_vial_json(cx))),
+                            .child(tap(chip(t, None, "keymap.c", false).id("export-c").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Generate QMK keymap.c source from current layout") } else if s.tip == Some("Generate QMK keymap.c source from current layout") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.export_c(cx)))
+                            .child(tap(chip(t, None, "vial.json", false).id("export-vial").flex_1().on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                s.tip = if *h { Some("Export this keyboard's vial.json definition") } else if s.tip == Some("Export this keyboard's vial.json definition") { None } else { s.tip };
+                                cx.notify();
+                            })), cx, |s, cx| s.export_vial_json(cx))),
                     )
                     .child(if unlocked {
-                        tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
+                        tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock").on_hover(cx.listener(|s, h: &bool, _, cx| {
+                            s.tip = if *h { Some("Lock keyboard to prevent macro/matrix changes") } else if s.tip == Some("Lock keyboard to prevent macro/matrix changes") { None } else { s.tip };
+                            cx.notify();
+                        })), cx, |s, cx| {
                             if s.kb.is_some() {
                                 if let Some(v) = &mut s.view {
                                     v.ex.unlocked = v.demo;
@@ -2028,7 +2146,10 @@ impl Render for VialApp {
                             }
                         })
                     } else {
-                        tap(chip(t, Some(ic::LOCK), "Locked · unlock", false).id("unlock"), cx, |s, cx| s.ask_unlock(cx))
+                        tap(chip(t, Some(ic::LOCK), "Locked · unlock", false).id("unlock").on_hover(cx.listener(|s, h: &bool, _, cx| {
+                            s.tip = if *h { Some("Unlock keyboard to save macros and test matrix switches") } else if s.tip == Some("Unlock keyboard to save macros and test matrix switches") { None } else { s.tip };
+                            cx.notify();
+                        })), cx, |s, cx| s.ask_unlock(cx))
                     }),
             );
 
@@ -2077,13 +2198,15 @@ impl Render for VialApp {
 
 
         let card_shell = || {
+            let cw = 620.0_f32.min((vw - 32.0).max(280.0));
+            let ch = 420.0_f32.min((vh - TITLEBAR - 32.0).max(220.0));
             div()
                 .id("unlock-card")
                 .absolute()
-                .left(px((vw - 620.0) / 2.0))
-                .top(px((vh - 420.0) / 2.0))
-                .w(px(620.0))
-                .h(px(420.0))
+                .left(px(((vw - cw) / 2.0).max(16.0)))
+                .top(px(((vh - ch) / 2.0).clamp(TITLEBAR + 12.0, (vh - ch - 12.0).max(TITLEBAR + 12.0))))
+                .w(px(cw))
+                .h(px(ch))
                 .p_5()
                 .flex()
                 .flex_col()
@@ -2197,6 +2320,117 @@ impl Render for VialApp {
             .child(titlebar)
             .children(unlock_card)
             .children(update_card)
+            .children(self.macro_editor.as_ref().map(|_| {
+                div()
+                    .id("macro-editor-scrim")
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(px(vw))
+                    .h(px(vh))
+                    .bg(rgba(if t.dark { 0x000000A8 } else { 0x00000078 }))
+            }))
+            .children(self.macro_editor.as_ref().map(|(m, buf)| {
+                let m = *m;
+                let err = self.macro_editor_err.clone();
+                let body_text = format!("{buf}▏");
+                card_shell()
+                    .id("macro-editor-card")
+                    .child(div().flex().items_center().justify_between().child(div().flex().items_center().gap_3().child(icon(ic::TEXT, 22.0, rgba(t.text()))).child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Vial macro (M{m})")))).child(tap(ui::round_btn(t, "×").id("med-close"), cx, |s, _| {
+                        s.macro_editor = None;
+                        s.macro_editor_err = None;
+                    })))
+                    .child(div().text_xs().text_color(rgba(t.muted())).child("Type or paste macro JSON (Ctrl+V). Ctrl+A clears, Esc cancels."))
+                    .child(
+                        div()
+                            .id("med-scroll")
+                            .flex_1()
+                            .w_full()
+                            .p_3()
+                            .rounded_xl()
+                            .bg(rgba(t.panel()))
+                            .border_1()
+                            .border_color(rgba(if err.is_some() { 0xFF5C5CFF } else { t.border() }))
+                            .overflow_y_scroll()
+                            .child(div().text_sm().text_color(rgba(t.text())).child(body_text)),
+                    )
+                    .children(err.map(|e| div().text_xs().text_color(rgba(0xFF5C5CFF)).child(e)))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(tap(chip(t, Some(ic::COPY), "Copy", false).id("med-copy"), cx, |s, cx| {
+                                        if let Some((_, b)) = &s.macro_editor {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(b.clone()));
+                                            s.say(Kind::Ok, "Copied macro JSON.");
+                                        }
+                                    }))
+                                    .child(tap(chip(t, Some(ic::PASTE), "Replace with clipboard", false).id("med-paste"), cx, |s, cx| {
+                                        if let Some(clip) = cx.read_from_clipboard().and_then(|c| c.text())
+                                            && let Some((_, b)) = &mut s.macro_editor
+                                        {
+                                            *b = clip;
+                                            s.macro_editor_err = None;
+                                        }
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(tap(chip(t, None, "Cancel", false).id("med-cancel"), cx, |s, _| {
+                                        s.macro_editor = None;
+                                        s.macro_editor_err = None;
+                                    }))
+                                    .child(tap(chip(t, Some(ic::CHECK), "OK", true).id("med-ok"), cx, move |s, _| {
+                                        let Some(proto) = s.view.as_ref().map(|v| v.vial_protocol) else { return };
+                                        let Some((idx, text)) = s.macro_editor.clone() else { return };
+                                        let trimmed = text.trim();
+                                        let normalized = if trimmed.is_empty() { "[]" } else { trimmed };
+                                        let val = match serde_json::from_str::<serde_json::Value>(normalized) {
+                                            Ok(v) => v,
+                                            Err(e) => {
+                                                s.macro_editor_err = Some(format!("Invalid JSON: {e}"));
+                                                return;
+                                            }
+                                        };
+                                        match vial_core::macro_from_json(&val, proto) {
+                                            Ok(actions) => {
+                                                s.entry = idx;
+                                                s.edit_draft(move |d| *d = actions);
+                                                s.editing_text = None;
+                                                s.slot = Slot::Key;
+                                                s.macro_editor = None;
+                                                s.macro_editor_err = None;
+                                                s.say(Kind::Ok, format!("Updated Macro {idx} from text editor. Click Save macros to write it."));
+                                            }
+                                            Err(e) => s.macro_editor_err = Some(format!("Invalid macro JSON: {e}")),
+                                        }
+                                    })),
+                            ),
+                    )
+            }))
+            .children(self.tutorial_overlay(cx, vw, vh))
+            .children(self.tip.map(|text| {
+                div()
+                    .absolute()
+                    .left(px(SIDEBAR + 16.0))
+                    .bottom(px(12.0))
+                    .px_3()
+                    .py(px(6.0))
+                    .rounded_lg()
+                    .bg(rgba(if t.dark { 0x101012EE } else { 0xFFFFFFEE }))
+                    .border_1()
+                    .border_color(rgba(t.border()))
+                    .text_xs()
+                    .text_color(rgba(t.text()))
+                    .child(text)
+            }))
             .child(unlock_scene)
             .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {
                 let p = (f32::from(e.position.x), f32::from(e.position.y));

@@ -108,6 +108,46 @@ pub fn macro_serialize(actions: &[MacroAction], vial_protocol: i32) -> Vec<u8> {
     out
 }
 
+pub fn macro_to_json(actions: &[MacroAction], vial_protocol: i32) -> serde_json::Value {
+    let p = proto(vial_protocol);
+    let name = |c: u16| -> serde_json::Value { code_to_json(p, c) };
+    serde_json::Value::Array(
+        actions
+            .iter()
+            .map(|a| match a {
+                MacroAction::Text(t) => serde_json::json!(["text", t]),
+                MacroAction::Tap(k) => keyed("tap", k, &name),
+                MacroAction::Down(k) => keyed("down", k, &name),
+                MacroAction::Up(k) => keyed("up", k, &name),
+                MacroAction::Delay(d) => serde_json::json!(["delay", d]),
+            })
+            .collect(),
+    )
+}
+
+pub fn macro_from_json(value: &serde_json::Value, vial_protocol: i32) -> std::result::Result<Vec<MacroAction>, String> {
+    let arr = value.as_array().ok_or_else(|| "macro JSON must be an array".to_string())?;
+    let p = proto(vial_protocol);
+    let code = |x: &serde_json::Value| json_to_code(p, x);
+    let mut out = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        let a = item.as_array().ok_or_else(|| format!("step {i} must be an array"))?;
+        let tag = a.first().and_then(|x| x.as_str()).ok_or_else(|| format!("step {i} is missing an action name"))?;
+        let parse_keys = |slice: &[serde_json::Value]| -> std::result::Result<Vec<u16>, String> {
+            slice.iter().map(|k| code(k).ok_or_else(|| format!("step {i} has unknown keycode {k}"))).collect()
+        };
+        out.push(match tag {
+            "text" => MacroAction::Text(a.get(1).and_then(|x| x.as_str()).ok_or_else(|| format!("step {i} text must be a string"))?.to_owned()),
+            "tap" => MacroAction::Tap(parse_keys(&a[1..])?),
+            "down" => MacroAction::Down(parse_keys(&a[1..])?),
+            "up" => MacroAction::Up(parse_keys(&a[1..])?),
+            "delay" => MacroAction::Delay(a.get(1).and_then(|x| x.as_u64()).ok_or_else(|| format!("step {i} delay must be a number"))? as u32),
+            _ => return Err(format!("step {i} has unknown action {tag:?}")),
+        });
+    }
+    Ok(out)
+}
+
 pub fn macro_deserialize(data: &[u8], vial_protocol: i32) -> Vec<MacroAction> {
     let mut out: Vec<MacroAction> = Vec::new();
     let push = |out: &mut Vec<MacroAction>, kind: u8, kc: u16| {
@@ -687,22 +727,7 @@ impl Keyboard {
         let name = |c: u16| -> serde_json::Value { code_to_json(p, c) };
         let layout: Vec<_> = self.snap.keymap.iter().map(|l| l.chunks(self.cols.max(1)).map(|r| r.iter().map(|&c| name(c)).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
         let encoders: Vec<_> = (0..self.layers).map(|l| (0..self.encoder_count).map(|e| vec![name(self.snap.encoders.get(&(l, e, 0)).copied().unwrap_or(0)), name(self.snap.encoders.get(&(l, e, 1)).copied().unwrap_or(0))]).collect::<Vec<_>>()).collect();
-        let macros: Vec<_> = self
-            .ex
-            .macros
-            .iter()
-            .map(|m| {
-                m.iter()
-                    .map(|a| match a {
-                        MacroAction::Text(t) => serde_json::json!(["text", t]),
-                        MacroAction::Tap(k) => keyed("tap", k, &name),
-                        MacroAction::Down(k) => keyed("down", k, &name),
-                        MacroAction::Up(k) => keyed("up", k, &name),
-                        MacroAction::Delay(d) => serde_json::json!(["delay", d]),
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let macros: Vec<_> = self.ex.macros.iter().map(|m| macro_to_json(m, self.vial_protocol)).collect();
         let settings: serde_json::Map<String, serde_json::Value> = self.ex.settings.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect();
         serde_json::to_string_pretty(&serde_json::json!({
             "version": 1,
@@ -992,6 +1017,12 @@ mod tests {
         let b = macro_serialize(&ext, 6);
         assert_eq!(b, vec![1, 5, 0x04, 0x02, 1, 5, 0x52, 0xFF]);
         assert_eq!(macro_deserialize(&b, 6), ext);
+
+        let j = macro_to_json(&m, 6);
+        assert_eq!(macro_from_json(&j, 6).unwrap(), m);
+        assert!(macro_from_json(&serde_json::json!({}), 6).is_err());
+        assert!(macro_from_json(&serde_json::json!([["bogus", 1]]), 6).is_err());
+        assert!(macro_from_json(&serde_json::json!([["tap", "KC_NOT_A_KEY"]]), 6).is_err());
     }
 
     #[test]

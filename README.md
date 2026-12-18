@@ -133,7 +133,7 @@ Enable **KeyPeek overlay** in **Preferences** to float a click-through mini-keyb
 
 ### Macros, Lighting & Advanced
 
-- **Macros**: text, tap/hold/up/delay steps, clipboard paste, and live key recording (holding 200ms+ records `Down` + `Delay` + `Up`).
+- **Macros**: text, tap/hold/up/delay steps, per-macro edit icon opening a JSON editor modal (**Copy** / **Replace with clipboard**, compatible with `vial-gui`), and live key recording (holding 200ms+ records `Down` + `Delay` + `Up`).
 - **Dynamic entries & settings**: Tap Dance, Combos, Key Overrides, Alt Repeat, and QMK Settings, with **Copy JSON** / **Paste JSON** for bulk editing.
 - **Lighting**: VialRGB, underglow, and backlight controls clamped to firmware maximums.
 - **Exports & safety**: `keymap.c` export, transactional `.vil` rollback on write failure, UID mismatch warnings, and configurable idle auto-lock.

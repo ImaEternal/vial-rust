@@ -270,7 +270,7 @@ impl VialApp {
     }
 
 
-    fn edit_draft(&mut self, f: impl FnOnce(&mut Vec<MacroAction>)) {
+    pub(crate) fn edit_draft(&mut self, f: impl FnOnce(&mut Vec<MacroAction>)) {
         let m = self.entry;
         if let Some(d) = self.draft.as_mut().and_then(|d| d.get_mut(m)) {
             f(d);
@@ -372,14 +372,56 @@ impl VialApp {
             })
         };
         let locked = !v.ex.unlocked;
-        let mut list = div().id("macro-list").w(px(150.0)).h_full().flex().flex_col().gap_1().overflow_y_scroll();
+        let mut list = div().id("macro-list").w(px(164.0)).h_full().flex().flex_col().gap_1().overflow_y_scroll();
         for i in 0..draft.len() {
             let used_here = !draft[i].is_empty();
-            list = list.child(tap(chip(t, None, format!("Macro {i}{}", if used_here { " •" } else { "" }), self.entry == i).id(("macro", i)), cx, move |s, _| {
-                s.entry = i;
-                s.slot = Slot::Key;
-                s.editing_text = None;
-            }));
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(tap(chip(t, None, format!("Macro {i}{}", if used_here { " •" } else { "" }), self.entry == i).id(("macro", i)).flex_1(), cx, move |s, _| {
+                        s.entry = i;
+                        s.slot = Slot::Key;
+                        s.editing_text = None;
+                    }))
+                    .child(tap(
+                        div()
+                            .id(("macro-edit", i))
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded_lg()
+                            .bg(rgba(t.panel()))
+                            .border_1()
+                            .border_color(rgba(t.border()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .hover(|s| s.bg(rgba(t.panel_hover())))
+                            .on_hover(cx.listener(|s, h: &bool, _, cx| {
+                                let msg = "Edit macro JSON (vial-gui compatible)";
+                                if *h {
+                                    s.tip = Some(msg);
+                                } else if s.tip == Some(msg) {
+                                    s.tip = None;
+                                }
+                                cx.notify();
+                            }))
+                            .child(icon(ic::EDIT, 13.0, rgba(t.muted()))),
+                        cx,
+                        move |s, _| {
+                            let Some(v) = s.view.as_ref() else { return };
+                            let Some(actions) = s.draft.as_ref().and_then(|d| d.get(i)) else { return };
+                            let json = vial_core::macro_to_json(actions, v.vial_protocol);
+                            let text = serde_json::to_string_pretty(&json).unwrap_or_else(|_| "[]".into());
+                            s.entry = i;
+                            s.slot = Slot::Key;
+                            s.editing_text = None;
+                            s.macro_editor_err = None;
+                            s.macro_editor = Some((i, text));
+                        },
+                    )),
+            );
         }
         shell(r).child(list).child(
             panel(t)
@@ -399,14 +441,7 @@ impl VialApp {
                 )
                 .child(div().h(px(6.0)).w_full().rounded_full().bg(rgba(t.panel_hover())).child(div().h_full().w(relative((used as f32 / total.max(1) as f32).min(1.0))).rounded_full().bg(if over { rgba(0xFF5C5CFF) } else { rgba(t.text()) })))
                 .child(rows)
-                .child(div().flex().flex_wrap().gap_2().child(add(cx, ic::TEXT, "Text", 0, || MacroAction::Text(String::new()))).child(add(cx, ic::KEYBOARD, "Tap keys", 1, || MacroAction::Tap(vec![]))).child(add(cx, ic::KEYBOARD, "Hold down", 2, || MacroAction::Down(vec![]))).child(add(cx, ic::KEYBOARD, "Release", 3, || MacroAction::Up(vec![]))).child(add(cx, ic::CLOCK, "Wait", 4, || MacroAction::Delay(100))).child(tap(chip(t, Some(ic::PASTE), "Paste as text", false).id("mpaste"), cx, |s, cx| {
-                    let text: String = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default().chars().filter(|c| !c.is_control()).collect();
-                    if text.is_empty() {
-                        s.say(crate::Kind::Info, "Nothing to paste. Copy some text first.");
-                    } else {
-                        s.edit_draft(|d| d.push(MacroAction::Text(text)));
-                    }
-                })).child(tap(chip(t, Some(ic::RECORD), if self.recording { "Stop recording" } else { "Record keys" }, self.recording).id("mrec"), cx, |s, _| {
+                .child(div().flex().flex_wrap().gap_2().child(add(cx, ic::TEXT, "Text", 0, || MacroAction::Text(String::new()))).child(add(cx, ic::KEYBOARD, "Tap keys", 1, || MacroAction::Tap(vec![]))).child(add(cx, ic::KEYBOARD, "Hold down", 2, || MacroAction::Down(vec![]))).child(add(cx, ic::KEYBOARD, "Release", 3, || MacroAction::Up(vec![]))).child(add(cx, ic::CLOCK, "Wait", 4, || MacroAction::Delay(100))).child(tap(chip(t, Some(ic::RECORD), if self.recording { "Stop recording" } else { "Record keys" }, self.recording).id("mrec"), cx, |s, _| {
                     s.recording = !s.recording;
                     s.editing_text = None;
                     if s.recording {

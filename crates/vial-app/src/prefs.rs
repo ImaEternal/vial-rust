@@ -197,6 +197,14 @@ impl VialApp {
                             })
                         })),
                 )
+                .child(row("Tutorial", "Walk through every feature in Vial using the Demo keyboard."))
+                .child(div().flex().child(tap(chip(t, Some(ic::PLAY), "Replay tutorial", false).id("p-tut"), cx, |s, cx| s.start_tutorial(cx))))
+                .child(row("Demo keyboard", "Show the built-in practice keyboard in the sidebar list."))
+                .child(tap(toggle(t, "Show Demo keyboard in sidebar", st.show_demo).id("p-demo"), cx, |s, cx| {
+                    s.settings.show_demo = !s.settings.show_demo;
+                    s.settings.save();
+                    cx.notify();
+                }))
                 .child(row("Updates", "Vial checks GitHub for a newer release and installs it for you."))
                 .child(tap(toggle(t, "Check for updates when Vial starts", st.auto_update).id("p-up"), cx, |s, _| {
                     s.settings.auto_update = !s.settings.auto_update;

@@ -78,11 +78,15 @@ pub struct Settings {
     pub win_bounds: Option<[i32; 4]>,
 
     pub autostart: bool,
+
+    pub tutorial_done: bool,
+
+    pub show_demo: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false }
+        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false, tutorial_done: false, show_demo: false }
     }
 }
 
@@ -117,6 +121,8 @@ impl Settings {
                     }
                 }
                 "autostart" => s.autostart = v == "true",
+                "tutorial_done" => s.tutorial_done = v == "true",
+                "show_demo" => s.show_demo = v == "true",
                 _ => {}
             }
         }
@@ -126,7 +132,7 @@ impl Settings {
     fn render(&self) -> String {
         let theme = match self.theme { ThemeMode::Auto => "auto", ThemeMode::Dark => "dark", ThemeMode::Light => "light" };
         let wb = self.win_bounds.map(|b| format!("win_bounds={},{},{},{}\n", b[0], b[1], b[2], b[3])).unwrap_or_default();
-        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart)
+        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\ntutorial_done={}\nshow_demo={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart, self.tutorial_done, self.show_demo)
     }
 
     pub fn save(&self) {
@@ -197,9 +203,9 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let s = Settings { theme: ThemeMode::Light, lang: Lang::Dvorak, auto_update: false, show_hex: true, toolbox: false, keypeek: true, peek_size: 45, ..Settings::default() };
+        let s = Settings { theme: ThemeMode::Light, lang: Lang::Dvorak, auto_update: false, show_hex: true, toolbox: false, keypeek: true, peek_size: 45, tutorial_done: true, show_demo: true, ..Settings::default() };
         let back = Settings::parse(&s.render());
-        assert_eq!((back.theme, back.lang, back.auto_update, back.show_hex, back.toolbox, back.keypeek), (ThemeMode::Light, Lang::Dvorak, false, true, false, true));
+        assert_eq!((back.theme, back.lang, back.auto_update, back.show_hex, back.toolbox, back.keypeek, back.tutorial_done, back.show_demo), (ThemeMode::Light, Lang::Dvorak, false, true, false, true, true, true));
         assert_eq!(back.peek_size, 45);
     }
 
