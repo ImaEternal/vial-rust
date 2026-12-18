@@ -668,7 +668,10 @@ impl VialApp {
                 let Some(action) = tray::poll() else { continue };
                 let ok = this.update(cx, |s, cx| {
                     match action {
-                        tray::Action::Quit => cx.quit(),
+                        tray::Action::Quit => {
+                            tray::shutdown();
+                            cx.quit();
+                        }
                         tray::Action::Show => tray::show(s.hwnd),
                         tray::Action::Preferences => {
                             tray::show(s.hwnd);
@@ -2603,12 +2606,14 @@ fn main() {
             }
         }
     }
-    #[cfg(windows)]
-    let Ok(_instance) = std::net::TcpListener::bind("127.0.0.1:48921") else { return };
+    if !tray::acquire_single_instance() {
+        return;
+    }
     gpui_kit::application().run(|cx: &mut App| {
         tray::init();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
+                tray::shutdown();
                 cx.quit();
             }
         })

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/vial-core", "crates/vial-app", "crates/vial-installer", "crates/vial-toolbox"]
 
 [workspace.package]
-version = "0.2.9"
+version = "0.2.10"
 edition = "2024"
 license = "GPL-3.0-or-later"
 

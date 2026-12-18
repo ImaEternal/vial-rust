@@ -14,10 +14,17 @@ mod imp {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, MenuId, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateMutexW(attrs: *const core::ffi::c_void, initial: i32, name: *const u16) -> isize;
+        fn GetLastError() -> u32;
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
         fn SetForegroundWindow(hwnd: isize) -> i32;
+        fn FindWindowW(class: *const u16, title: *const u16) -> isize;
         fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
         fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
         fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
@@ -123,6 +130,26 @@ mod imp {
         quit: MenuId,
     }
     static IDS: OnceLock<Ids> = OnceLock::new();
+    thread_local! {
+        static TRAY: core::cell::RefCell<Option<TrayIcon>> = const { core::cell::RefCell::new(None) };
+    }
+
+    pub fn acquire_single_instance() -> bool {
+        let name: Vec<u16> = "Local\\VialRustSingleInstance\0".encode_utf16().collect();
+        unsafe {
+            let h = CreateMutexW(core::ptr::null(), 0, name.as_ptr());
+            if h != 0 && GetLastError() == 183 {
+                let title: Vec<u16> = "Vial\0".encode_utf16().collect();
+                let hwnd = FindWindowW(core::ptr::null(), title.as_ptr());
+                if hwnd != 0 {
+                    ShowWindow(hwnd, 9);
+                    SetForegroundWindow(hwnd);
+                }
+                return false;
+            }
+        }
+        true
+    }
 
     pub fn hide(hwnd: isize) {
 
@@ -160,15 +187,21 @@ mod imp {
     }
 
     pub fn init() {
+        if TRAY.with(|t| t.borrow().is_some()) {
+            return;
+        }
         let menu = Menu::new();
         let (show, prefs, update, quit) = (MenuItem::new("Show Vial", true, None), MenuItem::new("Preferences", true, None), MenuItem::new("Check for updates", true, None), MenuItem::new("Quit Vial", true, None));
         let _ = menu.append_items(&[&show, &prefs, &update, &PredefinedMenuItem::separator(), &quit]);
         let _ = IDS.set(Ids { show: show.id().clone(), prefs: prefs.id().clone(), update: update.id().clone(), quit: quit.id().clone() });
         let Ok(icon) = Icon::from_resource(1, Some((32, 32))) else { return };
         if let Ok(t) = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Vial").with_icon(icon).build() {
-            let t: &'static TrayIcon = Box::leak(Box::new(t));
-            let _ = t;
+            TRAY.with(|slot| *slot.borrow_mut() = Some(t));
         }
+    }
+
+    pub fn shutdown() {
+        TRAY.with(|slot| *slot.borrow_mut() = None);
     }
 
     pub fn poll() -> Option<Action> {
@@ -197,6 +230,10 @@ mod imp {
         false
     }
     pub fn init() {}
+    pub fn shutdown() {}
+    pub fn acquire_single_instance() -> bool {
+        true
+    }
     pub fn poll() -> Option<Action> {
         None
     }
