@@ -1955,7 +1955,7 @@ impl Render for VialApp {
                     div()
                         .id(("nav", p as usize))
                         .px_3()
-                        .h(px(32.0))
+                        .h(px(28.0))
                         .flex()
                         .items_center()
                         .gap_3()
@@ -2000,14 +2000,23 @@ impl Render for VialApp {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .gap_1()
-                            .child(tap(chip(t, Some(ic::SAVE), "Save", false).id("save"), cx, |s, cx| s.save_file(cx)))
-                            .child(tap(chip(t, Some(ic::OPEN), "Load", false).id("load"), cx, |s, cx| s.load_file(cx)))
-                            .child(tap(chip(t, Some(ic::COPY), "PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
-                            .child(tap(chip(t, Some(ic::COPY), "SVG", false).id("svg"), cx, |s, cx| s.export_svg(cx)))
-                            .child(tap(chip(t, Some(ic::SAVE), "keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
-                            .child(tap(chip(t, Some(ic::SAVE), "vial.json", false).id("export-vial"), cx, |s, cx| s.export_vial_json(cx))),
+                            .child(tap(chip(t, Some(ic::SAVE), "Save", false).id("save").flex_1(), cx, |s, cx| s.save_file(cx)))
+                            .child(tap(chip(t, Some(ic::OPEN), "Load", false).id("load").flex_1(), cx, |s, cx| s.load_file(cx))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(tap(chip(t, Some(ic::COPY), "PDF", false).id("pdf").flex_1(), cx, |s, cx| s.export_pdf(cx)))
+                            .child(tap(chip(t, Some(ic::COPY), "SVG", false).id("svg").flex_1(), cx, |s, cx| s.export_svg(cx))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(tap(chip(t, None, "keymap.c", false).id("export-c").flex_1(), cx, |s, cx| s.export_c(cx)))
+                            .child(tap(chip(t, None, "vial.json", false).id("export-vial").flex_1(), cx, |s, cx| s.export_vial_json(cx))),
                     )
                     .child(if unlocked {
                         tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
