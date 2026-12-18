@@ -533,9 +533,12 @@ impl VialApp {
                         s.devices = devs;
                         cx.notify();
                     }
-                    if s.auto_connect && let Some(d) = s.devices.first().cloned() {
-                        s.auto_connect = false;
-                        s.connect(d, cx);
+                    if s.auto_connect {
+                        let known = profiles();
+                        if let Some(d) = s.devices.iter().find(|d| d.is_vial || d.xap || known.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).cloned() {
+                            s.auto_connect = false;
+                            s.connect(d, cx);
+                        }
                     }
                 });
                 if ok.is_err() {
@@ -1969,6 +1972,7 @@ impl Render for VialApp {
         }
         let unlocked = self.view.as_ref().is_none_or(|v| v.ex.unlocked);
         let sidebar = div()
+            .id("sidebar")
             .absolute()
             .left_0()
             .top(px(TITLEBAR))
@@ -1978,6 +1982,7 @@ impl Render for VialApp {
             .flex()
             .flex_col()
             .gap_3()
+            .overflow_y_scroll()
             .child(ui::caption(t, "KEYBOARD"))
             .child(dev_list)
             .child(ui::caption(t, "CONFIGURE"))
@@ -1989,12 +1994,18 @@ impl Render for VialApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(tap(chip(t, Some(ic::SAVE), "Save layout", false).id("save"), cx, |s, cx| s.save_file(cx)))
-                    .child(tap(chip(t, Some(ic::OPEN), "Load layout", false).id("load"), cx, |s, cx| s.load_file(cx)))
-                .child(tap(chip(t, Some(ic::COPY), "Export PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
-                .child(tap(chip(t, Some(ic::COPY), "Export SVG", false).id("svg"), cx, |s, cx| s.export_svg(cx)))
-                .child(tap(chip(t, Some(ic::SAVE), "Export keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
-                .child(tap(chip(t, Some(ic::SAVE), "Export vial.json", false).id("export-vial"), cx, |s, cx| s.export_vial_json(cx)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(tap(chip(t, Some(ic::SAVE), "Save", false).id("save"), cx, |s, cx| s.save_file(cx)))
+                            .child(tap(chip(t, Some(ic::OPEN), "Load", false).id("load"), cx, |s, cx| s.load_file(cx)))
+                            .child(tap(chip(t, Some(ic::COPY), "PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
+                            .child(tap(chip(t, Some(ic::COPY), "SVG", false).id("svg"), cx, |s, cx| s.export_svg(cx)))
+                            .child(tap(chip(t, Some(ic::SAVE), "keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
+                            .child(tap(chip(t, Some(ic::SAVE), "vial.json", false).id("export-vial"), cx, |s, cx| s.export_vial_json(cx))),
+                    )
                     .child(if unlocked {
                         tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
                             if s.kb.is_some() {
@@ -2592,6 +2603,7 @@ fn main() {
             }
         }
     }
+    #[cfg(windows)]
     let Ok(_instance) = std::net::TcpListener::bind("127.0.0.1:48921") else { return };
     gpui_kit::application().run(|cx: &mut App| {
         tray::init();

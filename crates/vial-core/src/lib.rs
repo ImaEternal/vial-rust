@@ -147,15 +147,29 @@ pub fn enumerate(api: &hidapi::HidApi) -> Vec<DeviceInfo> {
         .collect()
 }
 
+fn open_path_retry(api: &hidapi::HidApi, path: &std::ffi::CStr) -> Result<hidapi::HidDevice> {
+    let mut last = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        match api.open_path(path) {
+            Ok(d) => return Ok(d),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(Error::Hid(last.unwrap()))
+}
+
 pub fn open(api: &hidapi::HidApi, info: &DeviceInfo) -> Result<Keyboard> {
     if info.xap {
         return open_xap(api, info);
     }
-    Keyboard::load(HidTransport(api.open_path(&info.path)?))
+    Keyboard::load(HidTransport(open_path_retry(api, &info.path)?))
 }
 
 fn open_xap(api: &hidapi::HidApi, info: &DeviceInfo) -> Result<Keyboard> {
-    let mut x = xap::Xap::new(xap::HidWire(api.open_path(&info.path)?));
+    let mut x = xap::Xap::new(xap::HidWire(open_path_retry(api, &info.path)?));
     x.version()?;
     let blob = x.config_blob()?;
     let text = xap::gunzip(&blob).unwrap_or(blob);
@@ -164,7 +178,7 @@ fn open_xap(api: &hidapi::HidApi, info: &DeviceInfo) -> Result<Keyboard> {
 }
 
 pub fn open_profile(api: &hidapi::HidApi, info: &DeviceInfo, profile: &Profile) -> Result<Keyboard> {
-    Keyboard::load_profile(HidTransport(api.open_path(&info.path)?), profile.definition.clone())
+    Keyboard::load_profile(HidTransport(open_path_retry(api, &info.path)?), profile.definition.clone())
 }
 
 #[derive(Debug, Clone, PartialEq)]
