@@ -75,6 +75,7 @@ pub fn launch(path: &std::path::Path) -> Result<(), String> {
         if !cp_ok {
             return Err("Could not copy Vial.app into /Applications.".into());
         }
+        let _ = std::process::Command::new("xattr").args(["-cr", "/Applications/Vial.app"]).status();
         std::process::Command::new("sh").args(["-c", "sleep 1 && open -n /Applications/Vial.app"]).spawn()
     };
     #[cfg(all(not(windows), not(target_os = "macos")))]

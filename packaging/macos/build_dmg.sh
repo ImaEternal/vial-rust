@@ -14,4 +14,5 @@ for sz in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Vial.icns"
 rm -rf "$ICONSET"
+codesign --force --deep --sign - "$APP"
 hdiutil create -volname "Vial" -srcfolder "$APP" -ov -format UDZO target/release/Vial-macOS.dmg

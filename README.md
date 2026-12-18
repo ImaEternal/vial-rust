@@ -60,7 +60,7 @@ Double-click `Vial-Installer.exe`. It installs per user without asking for admin
 
 ### macOS
 
-Open `Vial-macOS.dmg` and drag **Vial** into **Applications**. Requires macOS 11 or later.
+Open `Vial-macOS.dmg` and drag **Vial** into **Applications**. Requires macOS 11 or later. Because the app is not notarized with a paid Apple Developer ID, run `xattr -cr /Applications/Vial.app` once in Terminal if macOS says the app is damaged or cannot be opened.
 
 ### Linux
 
