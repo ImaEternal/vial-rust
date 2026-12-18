@@ -69,6 +69,39 @@ pub fn keymap_pages(pages: &[(String, Vec<KeyBox>)]) -> Vec<u8> {
     out
 }
 
+pub fn keymap_svg(title: &str, keys: &[KeyBox]) -> String {
+    const U: f32 = 54.0;
+    const M: f32 = 24.0;
+    let (mut max_x, mut max_y) = (1.0f32, 1.0f32);
+    for k in keys {
+        max_x = max_x.max(k.x + k.w);
+        max_y = max_y.max(k.y + k.h);
+        for (px, py) in &k.poly {
+            max_x = max_x.max(*px);
+            max_y = max_y.max(*py);
+        }
+    }
+    let w = max_x * U + M * 2.0;
+    let h = max_y * U + M * 2.0 + 24.0;
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let mut s = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:.1} {h:.1}\" width=\"{w:.0}\" height=\"{h:.0}\">\n<rect width=\"100%\" height=\"100%\" fill=\"#111216\"/>\n<text x=\"{M}\" y=\"26\" fill=\"#f4f4f6\" font-family=\"sans-serif\" font-size=\"15\" font-weight=\"600\">{}</text>\n", esc(title));
+    for k in keys {
+        let top = M + 24.0;
+        if k.poly.len() >= 3 {
+            let pts: Vec<String> = k.poly.iter().map(|(px, py)| format!("{:.1},{:.1}", M + px * U, top + py * U)).collect();
+            s += &format!("<polygon points=\"{}\" fill=\"#1c1e24\" stroke=\"#3a3d48\" stroke-width=\"1.2\"/>\n", pts.join(" "));
+        } else {
+            s += &format!("<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"5\" fill=\"#1c1e24\" stroke=\"#3a3d48\" stroke-width=\"1.2\"/>\n", M + k.x * U, top + k.y * U, k.w * U - 2.0, k.h * U - 2.0);
+        }
+        if !k.label.is_empty() {
+            let tx = M + (k.x + k.w * 0.5) * U;
+            let ty = top + (k.y + k.h * 0.5) * U + 4.0;
+            s += &format!("<text x=\"{tx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" fill=\"#e4e4ea\" font-family=\"sans-serif\" font-size=\"11\">{}</text>\n", esc(&k.label));
+        }
+    }
+    s + "</svg>\n"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

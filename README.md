@@ -88,6 +88,8 @@ View your keyboard flat in 2D or as a stacked 3D layer view. Hover a layer butto
 - `Ctrl+F`: search all keycodes by name.
 - `Tab` / `Shift+Tab`: step through keys in visual order.
 - `Ctrl+O` / `Ctrl+S` / `Ctrl+P`: open `.vil`/`.json` layouts, save `.vil`, or export a multi-page PDF (including ISO/stepped key outlines and all layout options).
+- **Export SVG** & **Export keymap.c**: save clean vector SVG diagrams or QMK C keymap files.
+- **Copy / Paste layer**: works both on the same board and across different keyboards by matching physical key positions.
 
 ![Switching layers in 3D](docs/img/layers.gif)
 
@@ -120,9 +122,11 @@ Enable **KeyPeek overlay** in **Preferences** to float a click-through mini-keyb
 
 ![Preferences](docs/img/preferences.png)
 
-### VIA, XAP & macOS Apple Fn
+### VIA, Keychron, XAP & macOS Apple Fn
 
-- **VIA keyboards**: non-Vial `0xFF60:0x61` keyboards appear in the sidebar, support VIA v3 protocols, and prompt once for their `.json` definition if no profile is saved under `Vial/profiles`.
+- **VIA & built-in profiles**: non-Vial `0xFF60:0x61` keyboards appear in the sidebar, support VIA v3 protocols, include 280+ built-in Keychron and GMMK3 profiles, and prompt once for a `.json` definition if a board isn't recognized yet.
+- **Keychron hardware controls**: detects Keychron firmware version, wireless battery level, 8K/4K/2K/1K/500Hz polling rate, NKRO toggle, debounce tuning, wireless sleep timers, and Hall-Effect profile/actuation/Rapid Trigger/calibration controls directly in **Settings**.
+- **Split battery & CLI export**: reads split keyboard left/right battery percentages when supported, and supports headless `--export-layout <file>` CLI exports.
 - **XAP keyboards**: QMK XAP boards appear with `(XAP)` and read their definition directly from the device.
 - **macOS**: supports `Cmd` shortcuts, `Cmd+Q` quit, system dark mode, and the `Apple Fn` (`0x5300` / `AP_FN`) keycode under **Special** for QMK Apple Fn builds or Karabiner Elements workflows.
 

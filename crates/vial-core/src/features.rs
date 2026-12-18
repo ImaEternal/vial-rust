@@ -287,6 +287,9 @@ pub struct Extras {
     pub layer_lock: bool,
     pub support: Vec<(&'static str, Support)>,
     pub custom_keys: Vec<CustomKey>,
+    pub keychron: Option<crate::keychron::KeychronInfo>,
+    pub qmaf_actions: Option<u8>,
+    pub battery_halves: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,6 +343,12 @@ impl Keyboard {
         self.probe("lighting", true, Self::load_lighting);
         self.ex.unlocked = vp < 0;
         self.probe("unlock", vp >= 0, Self::load_unlock);
+        if !self.demo {
+            self.ex.keychron = self.probe_keychron();
+            if vp >= 6 && let Ok(r) = self.send(&[0x08, 0xE8, 0x01]) && r[0] == 0x08 && r[1] == 0xE8 && r[2] == 0x01 {
+                self.ex.battery_halves = Some((r[3], r[4]));
+            }
+        }
     }
 
     fn load_custom_keys(&mut self) {
@@ -389,6 +398,9 @@ impl Keyboard {
             return Err(Error::Protocol { via: self.via_protocol, vial: self.vial_protocol });
         }
         let (td, cb, ov, ar) = (r[0] as usize, r[1] as usize, r[2] as usize, r[3] as usize);
+        if &r[4..8] == b"QMAF" && r[8] == 1 {
+            self.ex.qmaf_actions = Some(r[9]);
+        }
         self.ex.caps_word = r[31] & 1 != 0;
         self.ex.layer_lock = r[31] & 2 != 0;
         for i in 0..td {

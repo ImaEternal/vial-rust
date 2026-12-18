@@ -215,7 +215,7 @@ pub struct VialApp {
     any_text: String,
     any_focus: bool,
 
-    layer_clip: Option<Vec<u16>>,
+    layer_clip: Option<(Vec<u16>, Vec<(f32, f32, u16)>)>,
     pub recording: bool,
 
     engrave: Option<(KeyRef, f32)>,
@@ -1177,6 +1177,45 @@ impl VialApp {
         .detach();
     }
 
+    fn export_svg(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = &self.view else { return };
+        let l = self.layer;
+        let boxes: Vec<pdf::KeyBox> = v
+            .placed
+            .iter()
+            .map(|p| {
+                let k = &v.keys[p.key];
+                pdf::KeyBox {
+                    x: k.x + p.shift.0,
+                    y: k.y + p.shift.1,
+                    w: k.w,
+                    h: k.h,
+                    poly: k.outline(p.shift),
+                    label: self.settings.lang.relabel(v.snap.keycode(l, k)).unwrap_or_else(|| v.label(v.snap.keycode(l, k))),
+                }
+            })
+            .collect();
+        let (name, svg) = (v.name.clone(), pdf::keymap_svg(&format!("{} - layer {l}", v.name), &boxes));
+        let task = cx.background_executor().spawn(async move {
+            let Some(path) = rfd::FileDialog::new().set_file_name(format!("{}_layer{l}.svg", name.replace(' ', "_"))).add_filter("SVG", &["svg"]).save_file() else { return Ok(None) };
+            std::fs::write(&path, svg).map_err(|e| e.to_string())?;
+            Ok::<_, String>(Some(path))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(Some(p)) => s.say(Kind::Ok, format!("SVG saved to {}.", p.display())),
+                    Ok(None) => {}
+                    Err(e) => s.say(Kind::Err, format!("Could not save SVG: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn export_c(&mut self, cx: &mut Context<Self>) {
         let (Some(kb), false) = (self.kb.clone(), self.view.is_none()) else { return };
         let name = self.view.as_ref().map(|v| v.name.replace(' ', "_")).unwrap_or_default();
@@ -1336,7 +1375,9 @@ impl VialApp {
 
     fn copy_layer(&mut self) {
         let Some(v) = &self.view else { return };
-        self.layer_clip = Some(v.keys.iter().map(|k| v.snap.keycode(self.layer, k)).collect());
+        let raw: Vec<u16> = v.keys.iter().map(|k| v.snap.keycode(self.layer, k)).collect();
+        let geom: Vec<(f32, f32, u16)> = v.keys.iter().map(|k| (k.x + k.w * 0.5, k.y + k.h * 0.5, v.snap.keycode(self.layer, k))).collect();
+        self.layer_clip = Some((raw, geom));
         let n = self.layer;
         self.say(Kind::Ok, format!("Layer {n} copied. Open another layer and press Paste layer."));
     }
@@ -1357,12 +1398,24 @@ impl VialApp {
     }
 
     fn paste_layer(&mut self, cx: &mut Context<Self>) {
-        let Some(clip) = self.layer_clip.clone() else {
+        let Some((raw, geom)) = self.layer_clip.clone() else {
             self.say(Kind::Warn, "Copy a layer first.");
             return;
         };
         let Some(v) = &self.view else { return };
-        let changes = v.keys.iter().cloned().zip(clip).collect();
+        let changes: Vec<(Key, u16)> = if v.keys.len() == raw.len() {
+            v.keys.iter().cloned().zip(raw).collect()
+        } else {
+            v.keys
+                .iter()
+                .filter_map(|k| {
+                    let (cx, cy) = (k.x + k.w * 0.5, k.y + k.h * 0.5);
+                    geom.iter()
+                        .min_by(|a, b| ((a.0 - cx).hypot(a.1 - cy)).total_cmp(&((b.0 - cx).hypot(b.1 - cy))))
+                        .map(|m| (k.clone(), m.2))
+                })
+                .collect()
+        };
         let layer = self.layer;
         self.set_layer_keys(cx, layer, changes, format!("Pasted into layer {layer}."));
     }
@@ -1915,6 +1968,7 @@ impl Render for VialApp {
                     .child(tap(chip(t, Some(ic::SAVE), "Save layout", false).id("save"), cx, |s, cx| s.save_file(cx)))
                     .child(tap(chip(t, Some(ic::OPEN), "Load layout", false).id("load"), cx, |s, cx| s.load_file(cx)))
                 .child(tap(chip(t, Some(ic::COPY), "Export PDF", false).id("pdf"), cx, |s, cx| s.export_pdf(cx)))
+                .child(tap(chip(t, Some(ic::COPY), "Export SVG", false).id("svg"), cx, |s, cx| s.export_svg(cx)))
                 .child(tap(chip(t, Some(ic::SAVE), "Export keymap.c", false).id("export-c"), cx, |s, cx| s.export_c(cx)))
                     .child(if unlocked {
                         tap(chip(t, Some(ic::UNLOCK), "Unlocked · lock now", false).id("lock"), cx, |s, cx| {
@@ -2456,6 +2510,39 @@ pub fn window_id(_: &Window) -> isize {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--export-layout")
+        && let Some(out) = args.get(pos + 1)
+    {
+        let res = if args.iter().any(|a| a == "--demo") {
+            Ok(Keyboard::demo().save_vil())
+        } else {
+            with_hid(|api| {
+                let _ = api.refresh_devices();
+                let devs = vial_core::enumerate(api);
+                let info = devs.first().ok_or_else(|| "no keyboard found".to_string())?;
+                let kb = if let Some(p) = (!info.is_vial && !info.xap).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info.vendor_id, info.product_id))).flatten() {
+                    vial_core::open_profile(api, info, &p).map_err(|e| e.to_string())?
+                } else {
+                    vial_core::open(api, info).map_err(|e| e.to_string())?
+                };
+                Ok(kb.save_vil())
+            })
+        };
+        match res {
+            Ok(text) => {
+                if let Err(e) = std::fs::write(out, text) {
+                    eprintln!("export failed: {e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Err(e) => {
+                eprintln!("export failed: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let Ok(_instance) = std::net::TcpListener::bind("127.0.0.1:48921") else { return };
     gpui_kit::application().run(|cx: &mut App| {
         tray::init();

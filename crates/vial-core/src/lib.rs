@@ -2,6 +2,7 @@
 use std::{collections::HashMap, time::Duration};
 
 pub mod keycodes;
+pub mod keychron;
 mod keycodes_gen;
 pub mod kle;
 pub mod peek;
@@ -54,6 +55,22 @@ pub trait Transport {
 }
 
 pub struct HidTransport(hidapi::HidDevice);
+
+pub struct XorTransport<T>(pub T, pub u8);
+
+impl<T: Transport> Transport for XorTransport<T> {
+    fn exchange(&mut self, msg: &[u8]) -> Result<[u8; MSG_LEN]> {
+        let mut xmsg = [self.1; MSG_LEN];
+        for (i, &b) in msg.iter().take(MSG_LEN).enumerate() {
+            xmsg[i] = b ^ self.1;
+        }
+        let mut out = self.0.exchange(&xmsg)?;
+        for b in &mut out {
+            *b ^= self.1;
+        }
+        Ok(out)
+    }
+}
 
 impl Transport for HidTransport {
     fn exchange(&mut self, msg: &[u8]) -> Result<[u8; MSG_LEN]> {
