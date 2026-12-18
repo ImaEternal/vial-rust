@@ -6,8 +6,10 @@ mod keycodes_gen;
 pub mod kle;
 pub mod peek;
 mod profile;
+pub mod qmk_convert;
 pub mod xap;
 pub use profile::{Profile, builtin_profiles};
+pub use qmk_convert::convert_qmk_dir;
 mod features;
 pub use features::*;
 

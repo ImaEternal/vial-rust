@@ -33,7 +33,7 @@
   - [Keymap, 3D Layers & Shortcuts](#keymap-3d-layers--shortcuts)
   - [Presets](#presets)
   - [Tester](#tester)
-  - [QMK Toolbox](#qmk-toolbox)
+  - [QMK Toolbox & QMK-to-Vial Converter](#qmk-toolbox--qmk-to-vial-converter)
   - [KeyPeek Overlay & Tray](#keypeek-overlay--tray)
   - [VIA, XAP & macOS Apple Fn](#via-xap--macos-apple-fn)
   - [Macros, Lighting & Advanced](#macros-lighting--advanced)
@@ -106,9 +106,11 @@ Open **Choose a key → Use cases** to apply ready-made layouts to the active la
 
 ![Typing test](docs/img/tester.gif)
 
-### QMK Toolbox
+### QMK Toolbox & QMK-to-Vial Converter
 
 Built-in bootloader detection and flashing for Atmel DFU, QMK HID, Massdrop, STM32, APM32, GD32V, AT32, Kiibohd, WB32, Teensy, Caterina, bootloadHID, and RP2040 UF2, plus a live firmware debug console. On Windows, Vial downloads the CLI flash tools and runs QMK's USB driver installer on demand. Can be hidden in **Preferences**.
+
+- **Convert QMK -> Vial**: pick any QMK keyboard folder containing `keyboard.json` or `info.json` and Vial generates a ready-to-compile `keymaps/vial/` folder (`vial.json`, `config.h`, `rules.mk`, `keymap.c`, and `README.md`).
 
 ![QMK Toolbox](docs/img/toolbox.png)
 

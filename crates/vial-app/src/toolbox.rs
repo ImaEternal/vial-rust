@@ -147,6 +147,32 @@ impl VialApp {
         cx.notify();
     }
 
+    fn convert_qmk_folder(&mut self, cx: &mut Context<Self>) {
+        let task = cx.background_executor().spawn(async move {
+            let Some(dir) = rfd::FileDialog::new().set_title("Select QMK keyboard folder").pick_folder() else { return Ok(None) };
+            vial_core::convert_qmk_dir(&dir).map(Some).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                match r {
+                    Ok(Some(out)) => {
+                        s.toolbox.say(format!("Created Vial keymap folder: {}", out.display()));
+                        s.say(Kind::Ok, format!("Generated {}", out.display()));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        s.toolbox.say(format!("Convert failed: {e}"));
+                        s.say(Kind::Err, format!("Could not convert QMK folder: {e}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn install_tools(&mut self, drivers: bool, cx: &mut Context<Self>) {
         if !cfg!(windows) {
             self.say(Kind::Info, "On Linux, install dfu-programmer, dfu-util and avrdude with your package manager. Add QMK's udev rules so flashing works without root.");
@@ -250,6 +276,7 @@ impl VialApp {
                         }))
                         .child(tap(chip(t, Some(ic::SAVE), "Install flash tools", false).id("tb-tools"), cx, |s, cx| if !s.toolbox.flashing { s.install_tools(false, cx) }))
                         .child(tap(chip(t, Some(ic::SAVE), "Install USB drivers", false).id("tb-drivers"), cx, |s, cx| if !s.toolbox.flashing { s.install_tools(true, cx) }))
+                        .child(tap(chip(t, Some(ic::OPEN), "Convert QMK -> Vial", false).id("tb-convert"), cx, |s, cx| s.convert_qmk_folder(cx)))
                         .child(tap(chip(t, Some(ic::SYNC), "Clear log", false).id("tb-clear"), cx, |s, _| {
                             if let Ok(mut l) = s.toolbox.log.lock() {
                                 l.clear();
