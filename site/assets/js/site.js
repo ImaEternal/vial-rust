@@ -170,21 +170,21 @@
   }
 
   function release() {
-    var ua = navigator.userAgent, win = /Windows/i.test(ua), lin = /Linux/i.test(ua) && !/Android/i.test(ua);
+    var ua = navigator.userAgent, win = /Windows/i.test(ua), mac = /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua), lin = /Linux/i.test(ua) && !/Android/i.test(ua);
     var dl = $("[data-dl-label]"), meta = $("[data-dl-meta]");
     var base = "https://github.com/" + REPO + "/releases/latest/download/";
-    if (win || lin) {
-      var file = win ? "Vial-Installer.exe" : "vial-linux-x86_64.tar.gz";
+    if (win || mac || lin) {
+      var file = win ? "Vial-Installer.exe" : mac ? "Vial-macOS.dmg" : "vial-linux-x86_64.tar.gz";
       $$("[data-dl]").forEach(function (a) { a.href = base + file; });
-      if (dl) dl.textContent = win ? "Download for Windows" : "Download for Linux";
-      var card = $('[data-os="' + (win ? "windows" : "linux") + '"]');
+      if (dl) dl.textContent = win ? "Download for Windows" : mac ? "Download for macOS" : "Download for Linux";
+      var card = $('[data-os="' + (win ? "windows" : mac ? "macos" : "linux") + '"]');
       if (card) card.classList.add("rec");
     }
     fetch("https://api.github.com/repos/" + REPO + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (!j || !j.tag_name) return;
-        if (meta) meta.textContent = j.tag_name + " · " + (win ? "Windows 10/11" : lin ? "Linux x86-64" : "Windows 10/11 and Linux x86-64");
+        if (meta) meta.textContent = j.tag_name + " · " + (win ? "Windows 10/11" : mac ? "macOS 11+" : lin ? "Linux x86-64" : "Windows, macOS and Linux");
         var v = $("#verline");
         if (v) v.innerHTML = "Latest release: <b>" + j.tag_name + "</b>. All releases are on <a href=\"https://github.com/" + REPO + "/releases\" rel=\"noopener\" style=\"text-decoration:underline\">GitHub</a>. After that, Vial updates itself.";
       })

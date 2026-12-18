@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Vial Rust: a fast, free keyboard configurator for Windows and Linux</title>
-<meta name="description" content="Vial Rust is a free, open-source keyboard configurator. Glass UI, 2D and 3D layer views, macros, lighting, a live typing overlay and a built-in firmware flasher. Works with Vial, VIA and XAP boards.">
+<title>Vial Rust: a fast, free keyboard configurator for Windows, macOS and Linux</title>
+<meta name="description" content="Vial Rust is a free, open-source keyboard configurator. Glass UI, 2D and 3D layer views, macros, lighting, Keychron/VIA/XAP support, a live typing overlay, QMK-to-Vial converter and a built-in firmware flasher.">
 <meta name="theme-color" content="#09090b">
 <meta property="og:title" content="Vial Rust">
 <meta property="og:description" content="A free keyboard configurator with a glass UI, a 3D layer view, macros, lighting, a typing overlay and a built-in flasher.">
@@ -78,7 +78,7 @@
 <section class="hero" id="top"><div class="wrap">
 <a class="pill glass" href="#boards"><b>New</b>Works with Vial, VIA and XAP keyboards</a>
 <h1 class="title">Your keyboard,<br><span class="grad">fully in glass.</span></h1>
-<p class="tagline">A fast, free, open-source keyboard configurator for Windows and Linux, written in Rust.</p>
+<p class="tagline">A fast, free, open-source keyboard configurator for Windows, macOS and Linux, written in Rust.</p>
 <p class="sub">Edit keys, layers, macros and lighting. Flip between a flat view and a 3D stack of layers. See what you type in a floating overlay. Flash firmware without a second program.</p>
 <div class="cta">
 <a class="btn primary xl" href="#download" data-dl><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><span data-dl-label>Download Vial Rust</span></a>
@@ -86,7 +86,7 @@
 <a class="btn xl" href="https://github.com/ImaEternal/vial-rust" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-github"/></svg>Star on GitHub</a>
 <a class="btn xl" href="#demo"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Try it live</a>
 </div>
-<p class="meta" data-dl-meta>Windows 10/11 and Linux x86-64</p>
+<p class="meta" data-dl-meta>Windows 10/11, macOS 11+ and Linux x86-64</p>
 <ul class="trust">
 <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Free and open source (GPL-3.0)</li>
 <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>No account, no ads, no tracking</li>
@@ -101,9 +101,9 @@
 </div></section>
 
 <section class="stats"><div class="wrap"><ul class="glass">
-<li><strong>3</strong><span>protocols: Vial, VIA, XAP</span></li>
+<li><strong>280+</strong><span>Keychron &amp; GMMK3 profiles built in</span></li>
 <li><strong>2D + 3D</strong><span>flat view and layer stack</span></li>
-<li><strong>13</strong><span>bootloaders in the built-in flasher</span></li>
+<li><strong>13</strong><span>bootloaders + QMK-to-Vial converter</span></li>
 <li><strong>Rust</strong><span>one small native app</span></li>
 </ul></div></section>
 
@@ -119,9 +119,9 @@
 <h3>Click a key. Pick what it does.</h3>
 <p class="lede">Pick a layer, click a key, then choose from the groups below: basic keys, shifted symbols, layer switches, macros, tap dance and your board's own custom keycodes. No need to type them into the Any box.</p>
 <ul class="checks">
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Custom keycodes get their own tab</strong> with the names your firmware gives them.</span></li>
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Use cases</strong> apply Vim arrows, a number pad, media keys or Caps as Ctrl to a layer in one click.</span></li>
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Copy, paste and reset a layer.</strong> Reset asks twice.</span></li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Shortcuts &amp; multi-select:</strong> Ctrl+O/S/P/F/Z/Y (Cmd on Mac), Ctrl+click multi-select, middle-click undo, Tab key stepping, and layer hover preview.</span></li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Cross-board copy &amp; exports:</strong> Copy/paste layers across different keyboards by key position, or export PDF, SVG, keymap.c and vial.json.</span></li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Hotplug &amp; auto-lock:</strong> New boards appear without relaunching, with optional idle auto-lock and start-on-login.</span></li>
 </ul>
 </div>
 <div class="media rv"><div class="card"><div id="keymap-demo"></div></div></div>
@@ -201,8 +201,8 @@
 <h3>Flash firmware without a second program.</h3>
 <p class="lede">Vial finds keyboards sitting in a bootloader, picks the right command, runs it and shows the output. It can also show the firmware's debug console.</p>
 <ul class="checks">
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>13 bootloaders:</strong> Atmel DFU, Caterina, STM32, RP2040 UF2, Teensy, Kiibohd and more.</span></li>
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>One-click tools.</strong> On Windows it fetches the flash programs and USB drivers the first time you need them.</span></li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>13 bootloaders &amp; QMK tools:</strong> Atmel DFU, Caterina, STM32, RP2040 UF2, Teensy, Kiibohd and more, with one-click Windows tool/driver setup.</span></li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Convert QMK &amp; extract vial.json:</strong> Turn a QMK keyboard folder into a ready-to-build <kbd>keymaps/vial</kbd> folder, or extract <kbd>vial.json</kbd> from any <kbd>.bin</kbd>, <kbd>.uf2</kbd> or <kbd>.hex</kbd> firmware.</span></li>
 </ul>
 </div>
 <div class="media rv"><div class="card"><div id="flash-demo"></div></div></div>
@@ -213,7 +213,7 @@
 <div class="head rv">
 <p class="eyebrow">Keyboards</p>
 <h2>One app for every board.<br><span class="faint">Broken features never hide the rest.</span></h2>
-<p class="lede">Vial asks the board what it supports and loads each feature on its own. If one fails, you get a note about it and everything else still works.</p>
+<p class="lede">Works with Vial, VIA v3, XAP, 280+ Keychron &amp; GMMK3 profiles, and macOS Apple Fn (0x5300). Keychron boards also expose battery %, 8K polling rate, NKRO, debounce, wireless sleep, and Hall-Effect Rapid Trigger controls in Settings.</p>
 </div>
 <div class="boards" id="boards-demo"></div>
 </div></section>
@@ -253,6 +253,12 @@
 <p>Double-click the installer. It installs for your user only and doesn't ask for admin rights.</p>
 <code>Vial-Installer.exe</code>
 <div class="go"><a class="btn primary" href="https://github.com/ImaEternal/vial-rust/releases/latest/download/Vial-Installer.exe"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Download for Windows</a></div>
+</div>
+<div class="os glass rv" data-os="macos">
+<h4><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>macOS 11+</h4>
+<p>Open the disk image and drag Vial into Applications. Supports Cmd shortcuts, Apple Fn (0x5300), and self-updates.</p>
+<code>Vial-macOS.dmg</code>
+<div class="go"><a class="btn primary" href="https://github.com/ImaEternal/vial-rust/releases/latest/download/Vial-macOS.dmg"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Download for macOS</a></div>
 </div>
 <div class="os glass rv" data-os="linux">
 <h4><svg class="ico" aria-hidden="true"><use href="#i-linux"/></svg>Linux x86-64</h4>
@@ -309,6 +315,7 @@
 <a href="https://github.com/ImaEternal/vial-rust" rel="noopener">GitHub</a>
 <a href="https://github.com/ImaEternal/vial-rust/releases" rel="noopener">Releases</a>
 <a href="https://github.com/ImaEternal/vial-rust/issues" rel="noopener">Issues</a>
+<a href="https://buymeacoffee.com/imaeternal" rel="noopener">Support</a>
 <a href="https://github.com/vial-kb/vial-gui" rel="noopener">vial-gui</a>
 <a href="https://get.vial.today" rel="noopener">Vial</a>
 </nav>
