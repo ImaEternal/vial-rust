@@ -9,6 +9,34 @@ pub type Pt = (f32, f32);
 
 pub const CAP: f32 = 0.73;
 
+type LayoutKey = (String, u32, u32);
+type Contours = Arc<Vec<Vec<Pt>>>;
+thread_local! {
+    static LAYOUTS: std::cell::RefCell<HashMap<LayoutKey, Contours>> = std::cell::RefCell::new(HashMap::new());
+}
+pub fn cached_layout(text: &str, w: f32, h: f32) -> Contours {
+    LAYOUTS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let key = (text.to_owned(), w.to_bits(), h.to_bits());
+        if let Some(value) = cache.get(&key) { return value.clone(); }
+        if cache.len() >= 512 { cache.clear(); }
+        let value = Arc::new(layout(text, w, h));
+        cache.insert(key, value.clone());
+        value
+    })
+}
+
+#[test]
+#[ignore = "manual CPU benchmark"]
+fn benchmark_layout() {
+    let start = std::time::Instant::now();
+    let mut count = 0;
+    for _ in 0..10000 {
+        count += std::hint::black_box(cached_layout("Backspace", 2.0, 1.0)).len();
+    }
+    println!("legend layout: {:?} for 10000 labels; {count} contours", start.elapsed());
+}
+
 pub struct Glyph {
 
     pub contours: Vec<Vec<Pt>>,

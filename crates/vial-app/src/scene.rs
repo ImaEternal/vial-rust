@@ -6,6 +6,7 @@ pub type Pt = (f32, f32);
 
 pub type KeyRef = (usize, usize);
 
+#[derive(Clone)]
 pub struct Face {
     pub poly: Vec<Pt>,
 
@@ -41,10 +42,48 @@ pub struct Ctx<'a> {
     pub ranks: &'a [f32],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Cam {
     pub yaw: f32,
     pub pitch: f32,
+}
+
+#[derive(Default)]
+pub struct Cache {
+    input: Option<SceneInput>,
+    faces: std::sync::Arc<Vec<Face>>,
+}
+#[derive(PartialEq)]
+struct SceneInput {
+    keys: Vec<Key>,
+    placed: Vec<Placed>,
+    area: (f32, f32, f32, f32),
+    theme: Theme,
+    layer: usize,
+    layers: usize,
+    hover: Option<KeyRef>,
+    sel: Option<KeyRef>,
+    lit: Vec<bool>,
+    ranks: Vec<f32>,
+    cam: Option<Cam>,
+}
+impl Cache {
+    pub fn get(&mut self, c: &Ctx, cam: Option<Cam>) -> std::sync::Arc<Vec<Face>> {
+        let same = self.input.as_ref().is_some_and(|p| {
+            p.keys == c.keys && p.placed == c.placed && p.area == c.area && p.theme == c.theme
+                && p.layer == c.layer && p.layers == c.layers && p.hover == c.hover && p.sel == c.sel
+                && p.lit == c.lit && p.ranks == c.ranks && p.cam == cam
+        });
+        if !same {
+            self.faces = std::sync::Arc::new(match cam { Some(cam) => orbit(c, cam), None => flat(c) });
+            self.input = Some(SceneInput {
+                keys: c.keys.to_vec(), placed: c.placed.to_vec(), area: c.area, theme: c.theme,
+                layer: c.layer, layers: c.layers, hover: c.hover, sel: c.sel,
+                lit: c.lit.to_vec(), ranks: c.ranks.to_vec(), cam,
+            });
+        }
+        self.faces.clone()
+    }
 }
 
 impl Default for Cam {
@@ -174,6 +213,7 @@ pub fn orbit(c: &Ctx, cam: Cam) -> Vec<Face> {
         depth: f32,
         faces: Vec<Face>,
     }
+    let shapes: Vec<_> = c.placed.iter().map(|p| polys(c, p).iter().map(|poly| inset(poly, 0.07)).collect::<Vec<_>>()).collect();
     let mut layer_items: Vec<(f32, Vec<Item>)> = Vec::new();
     for layer in 0..c.layers {
         let z = z_of(layer);
@@ -193,13 +233,13 @@ pub fn orbit(c: &Ctx, cam: Cam) -> Vec<Face> {
         let plate_depth = proj(mx, my, z).2;
         layer_items.push((plate_depth, Vec::new()));
         items.push(Item { depth: -1e6, faces: vec![Face { poly: plate, fill: c.theme.plate(active), line: c.theme.key_line(false, false, alpha), hit: None, owner: None, label: None }] });
-        for p in c.placed {
+        for (p, shapes) in c.placed.iter().zip(&shapes) {
             let kr = (layer, p.key);
-            for (n, poly) in polys(c, p).iter().enumerate() {
+            for (n, poly) in shapes.iter().enumerate() {
                 let c3 = |q: Pt, zz: f32| proj(q.0, q.1, zz);
                 let (sel, hov) = (c.sel == Some(kr), c.hover == Some(kr));
-                let base = inset(poly, 0.07 * 1.0).iter().map(|&q| c3(q, z + 0.02)).collect::<Vec<_>>();
-                let top = inset(poly, 0.07).iter().map(|&q| c3(q, z + CAP)).collect::<Vec<_>>();
+                let base = poly.iter().map(|&q| c3(q, z + 0.02)).collect::<Vec<_>>();
+                let top = poly.iter().map(|&q| c3(q, z + CAP)).collect::<Vec<_>>();
                 let depth = top.iter().map(|q| q.2).sum::<f32>() / 4.0;
                 let mut faces = Vec::new();
                 for i in 0..4 {
@@ -338,4 +378,42 @@ mod tests {
         let sq = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
         assert!(contains(&sq, (5.0, 5.0)) && !contains(&sq, (11.0, 5.0)));
     }
+
+    #[test]
+    fn cache_reuses_faces_and_invalidates_for_camera_and_input_changes() {
+        use std::sync::Arc;
+        let kb = Keyboard::demo();
+        let placed = kb.placed();
+        let mut c = ctx(&kb, &placed);
+        let mut cache = Cache::default();
+        let first = cache.get(&c, Some(Cam::default()));
+        assert!(Arc::ptr_eq(&first, &cache.get(&c, Some(Cam::default()))));
+        c.area.2 = 500.0;
+        let resized = cache.get(&c, Some(Cam::default()));
+        assert!(!Arc::ptr_eq(&first, &resized));
+        c.hover = Some((0, 0));
+        let hovered = cache.get(&c, Some(Cam::default()));
+        assert!(!Arc::ptr_eq(&resized, &hovered));
+        let rotated = cache.get(&c, Some(Cam { yaw: 0.2, pitch: 0.7 }));
+        assert!(!Arc::ptr_eq(&hovered, &rotated));
+        let flat = cache.get(&c, None);
+        assert!(!Arc::ptr_eq(&rotated, &flat));
+        c.layer = 1;
+        assert!(!Arc::ptr_eq(&flat, &cache.get(&c, None)));
+    }
 }
+    #[test]
+    #[ignore = "manual CPU benchmark"]
+    fn benchmark_orbit() {
+        let kb = vial_core::Keyboard::demo();
+        let placed = kb.placed();
+        let c = Ctx { keys: &kb.keys, placed: &placed, area: (0.0, 0.0, 900.0, 400.0), theme: Theme { dark: true }, layer: 0, layers: kb.layers, hover: None, sel: None, lit: &[], ranks: &[] };
+        let start = std::time::Instant::now();
+        let mut count = 0;
+        for i in 0..500 {
+            let mut cam = Cam::default();
+            cam.yaw += i as f32 * 0.001;
+            count += std::hint::black_box(orbit(&c, cam)).len();
+        }
+        println!("orbit: {:?} for 500 frames; {} faces/frame", start.elapsed(), count / 500);
+    }

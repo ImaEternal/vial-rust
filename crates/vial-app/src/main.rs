@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod glyph;
+#[cfg(test)]
+mod keychron_preview;
+mod keychron_ui;
 mod icon;
 mod keypeek;
 mod keystate;
@@ -40,6 +43,8 @@ const TITLEBAR: f32 = 44.0;
 const SIDEBAR: f32 = 236.0;
 const PICKER: f32 = 316.0;
 const LIME: u32 = 0xA3FF12;
+#[cfg(test)]
+static UI_PREVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(PartialEq, Clone, Copy)]
 enum Mode {
@@ -110,6 +115,8 @@ pub enum Slot {
     Ar(usize, u8),
 
     Macro(usize, usize, usize),
+    KeychronDks(usize),
+    KeychronSnap(usize),
 }
 
 
@@ -222,6 +229,8 @@ pub struct VialApp {
     engrave: Option<(KeyRef, f32)>,
     group: &'static str,
     faces: Arc<Vec<Face>>,
+    scene_cache: scene::Cache,
+    device_tip: Option<String>,
     scene_area: (f32, f32, f32, f32),
     auto_connect: bool,
 
@@ -231,6 +240,7 @@ pub struct VialApp {
     pub wrap: Wrap,
     pub entry: usize,
     pub tab: usize,
+    kc_edit: keychron_ui::Editor,
     pub draft: Option<Vec<Vec<MacroAction>>>,
     pub editing_text: Option<(usize, usize)>,
     pub macro_editor: Option<(usize, String)>,
@@ -325,7 +335,7 @@ fn paint(window: &mut Window, prims: &[Prim]) {
 
 fn legend(l: &Label, text: &str) -> Vec<Vec<Pt>> {
     let h = glyph::Homography::new(l.quad);
-    glyph::layout(text, l.w, l.h).into_iter().map(|c| c.into_iter().map(|p| h.map(p.0 / l.w, p.1 / l.h)).collect()).collect()
+    glyph::cached_layout(text, l.w, l.h).iter().map(|c| c.iter().map(|p| h.map(p.0 / l.w, p.1 / l.h)).collect()).collect()
 }
 
 fn ease(x: f32) -> f32 {
@@ -470,6 +480,8 @@ impl VialApp {
             engrave: None,
             group: "basic",
             faces: Arc::new(vec![]),
+            scene_cache: scene::Cache::default(),
+            device_tip: None,
             scene_area: (0.0, 0.0, 1.0, 1.0),
             auto_connect: true,
             t: 0.0,
@@ -478,6 +490,7 @@ impl VialApp {
             wrap: Wrap::default(),
             entry: 0,
             tab: 0,
+            kc_edit: keychron_ui::Editor::default(),
             draft: None,
             editing_text: None,
             macro_editor: None,
@@ -508,6 +521,8 @@ impl VialApp {
             toolbox: ToolboxState::default(),
             update: UpdateState::Idle,
         };
+        #[cfg(test)]
+        if UI_PREVIEW.load(std::sync::atomic::Ordering::Relaxed) { return s; }
         s.use_keyboard(Keyboard::demo());
 
 
@@ -599,9 +614,6 @@ impl VialApp {
                         if s.t - t0 > 1.5 {
                             s.engrave = None;
                         }
-                    }
-                    if s.sel.is_some() {
-                        busy = true;
                     }
                     if s.t - s.layer_changed < 0.5 || s.toolbox.flashing || s.toolbox.console.is_some() {
                         busy = true;
@@ -710,7 +722,9 @@ impl VialApp {
     }
 
     fn use_keyboard(&mut self, kb: Keyboard) {
+        self.kc_edit = keychron_ui::Editor::default();
         self.view = Some(View::of(&kb));
+        self.sync_keychron_editor();
         self.original = Some(kb.snap.clone());
         self.ranks = (0..kb.layers).map(|l| l as f32).collect();
         self.kb = Some(Arc::new(Mutex::new(kb)));
@@ -797,23 +811,26 @@ impl VialApp {
     pub fn write(&mut self, cx: &mut Context<Self>, ok: impl Into<SharedString>, f: impl FnOnce(&mut Keyboard) -> vial_core::Result<()> + Send + 'static) {
         let Some(kb) = self.kb.clone() else { return };
         let ok: SharedString = ok.into();
+        let target = kb.clone();
         let task = cx.background_executor().spawn(async move {
             let mut k = kb.lock().map_err(|_| "keyboard lock poisoned".to_string())?;
-            f(&mut k).map_err(|e| e.to_string())?;
-            Ok::<_, String>(View::of(&k))
+            let outcome = f(&mut k).map_err(|e| e.to_string());
+            Ok::<_, String>((outcome, View::of(&k)))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |s, cx| {
+                if !s.kb.as_ref().is_some_and(|current| Arc::ptr_eq(current, &target)) { return; }
                 match r {
-                    Ok(v) => {
-                        if !ok.is_empty() {
-                            s.say(Kind::Ok, ok);
-                        }
-
-                        if let (Some(old), true) = (&s.view, s.draft.is_none()) {
-                            let _ = old;
-                            s.view = Some(v);
+                    Ok((outcome, v)) => {
+                        let previous = s.view.as_ref().and_then(|v| v.ex.keychron.as_ref()).and_then(|k| k.he_profile);
+                        let changed = previous != v.ex.keychron.as_ref().and_then(|k| k.he_profile);
+                        s.view = Some(v);
+                        if changed || s.kc_edit.refresh { s.sync_keychron_editor(); }
+                        match outcome {
+                            Ok(()) if !ok.is_empty() => s.say(Kind::Ok, ok),
+                            Err(e) => s.say(Kind::Err, format!("That did not save: {e}")),
+                            _ => {}
                         }
                     }
                     Err(e) => s.say(Kind::Err, format!("That did not save: {e}")),
@@ -825,7 +842,11 @@ impl VialApp {
         .detach();
     }
 
+    fn picks_keys(&self) -> bool {
+        self.page.picks_keys() || (self.page == Page::Settings && matches!(self.slot, Slot::KeychronDks(_) | Slot::KeychronSnap(_)))
+    }
     fn set_page(&mut self, p: Page, cx: &mut Context<Self>) {
+        self.kc_edit.name_edit = false;
         self.page = p;
         self.entry = 0;
         self.tab = 0;
@@ -984,12 +1005,20 @@ impl VialApp {
 
     pub fn assign_raw(&mut self, code: u16, cx: &mut Context<Self>) {
         let label = self.view.as_ref().map(|v| v.label(code)).unwrap_or_default();
-        let locked_reset = code == vial_core::RESET_KEYCODE && self.view.as_ref().is_some_and(|v| !v.ex.unlocked);
+        let locked_reset = !matches!(self.slot, Slot::KeychronDks(_) | Slot::KeychronSnap(_)) && code == vial_core::RESET_KEYCODE && self.view.as_ref().is_some_and(|v| !v.ex.unlocked);
         if locked_reset {
             self.ask_unlock(cx);
             return;
         }
         match self.slot {
+            Slot::KeychronSnap(index) => {
+                if code > 255 { self.say(Kind::Warn, "Snap Click supports basic keys and modifiers only."); }
+                else if let Some(slot) = self.kc_edit.snap.keys.get_mut(index) { *slot = code as u8; }
+            }
+            Slot::KeychronDks(index) => {
+                if code > 255 { self.say(Kind::Warn, "DKS supports basic keys and modifiers only."); }
+                else if let Some(slot) = self.kc_edit.dks.codes.get_mut(index) { *slot = code; }
+            }
             Slot::Key => {
                 let Some(view) = self.view.as_mut() else { return };
                 let targets: Vec<KeyRef> = if !self.multi_sel.is_empty() {
@@ -1586,6 +1615,42 @@ impl VialApp {
     fn on_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
         self.last_activity = self.t;
         let k = e.keystroke.key.as_str();
+        if self.page == Page::Settings && self.kc_edit.name_edit {
+            let control = e.keystroke.modifiers.control || e.keystroke.modifiers.platform;
+            match k {
+                "escape" => {
+                    self.kc_edit.name_edit = false;
+                    if let Some(p) = self.view.as_ref().and_then(|v| v.ex.keychron.as_ref()).and_then(|k| k.he_data.as_ref()) { self.kc_edit.name = p.name.clone(); }
+                }
+                "enter" => {
+                    self.kc_edit.name_edit = false;
+                    let name = self.kc_edit.name.clone();
+                    self.write(cx, "Name applied. Save the HE profile to keep it.", move |kb| kb.keychron_name_he_profile(&name));
+                }
+                "backspace" => { self.kc_edit.name.pop(); }
+                "a" if control => self.kc_edit.name.clear(),
+                "v" if control => {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                        for ch in text.chars().filter(|c| !c.is_control()) {
+                            if self.kc_edit.name.len() + ch.len_utf8() > 28 { break; }
+                            self.kc_edit.name.push(ch);
+                        }
+                    }
+                }
+                _ if !control => {
+                    let text = if k == "space" { Some(" ") } else { e.keystroke.key_char.as_deref() };
+                    if let Some(text) = text {
+                        for ch in text.chars().filter(|c| !c.is_control()) {
+                            if self.kc_edit.name.len() + ch.len_utf8() > 28 { break; }
+                            self.kc_edit.name.push(ch);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
         if self.page == Page::Tester && self.tester.mode == TesterMode::Typing {
             self.tester_key(k, true);
             cx.notify();
@@ -1602,7 +1667,7 @@ impl VialApp {
             cx.notify();
             return;
         }
-        if self.any_focus && self.group == "any" && self.page.picks_keys() {
+        if self.any_focus && self.group == "any" && self.picks_keys() {
             match k {
                 "backspace" => {
                     self.any_text.pop();
@@ -1705,7 +1770,7 @@ impl VialApp {
                 return;
             }
         }
-        if self.key_search_focus && self.page.picks_keys() {
+        if self.key_search_focus && self.picks_keys() {
             match k {
                 "backspace" => {
                     self.key_search.pop();
@@ -1728,7 +1793,7 @@ impl VialApp {
                     cx.quit();
                     return;
                 }
-                "f" if self.page.picks_keys() => {
+                "f" if self.picks_keys() => {
                     self.key_search_focus = true;
                     cx.notify();
                     return;
@@ -1841,7 +1906,7 @@ impl Render for VialApp {
 
         let (cx0, cw) = (SIDEBAR + 16.0, (vw - SIDEBAR - 32.0).max(200.0));
         let body_top = TITLEBAR + 72.0;
-        let picker_on = self.page.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, Slot::Macro(..)));
+        let picker_on = self.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, Slot::Macro(..)));
         let body_bottom = vh - 12.0 - if picker_on { PICKER } else { 0.0 };
         let layers = self.view.as_ref().map_or(0, |v| v.layers);
         let has_opts = self.view.as_ref().is_some_and(|v| !v.labels.is_empty());
@@ -1852,7 +1917,7 @@ impl Render for VialApp {
 
         let show_board = matches!(self.page, Page::Keymap | Page::Tester);
         let board_area = if self.page == Page::Tester { (cx0, body_top + 44.0, cw, (body_bottom - body_top - 90.0).max(120.0)) } else { area };
-        let mut faces: Vec<Face> = match (&self.view, show_board) {
+        let mut faces: Arc<Vec<Face>> = match (&self.view, show_board) {
             (Some(v), true) => {
                 let typed;
                 let lit: &[bool] = if self.page == Page::Tester && self.tester.mode == TesterMode::Typing {
@@ -1862,17 +1927,17 @@ impl Render for VialApp {
                     &self.lit
                 };
                 let c = Ctx { keys: &v.keys, placed: &v.placed, area: board_area, theme: t, layer: if self.page == Page::Tester { 0 } else { self.preview_layer.unwrap_or(self.layer) }, layers: v.layers, hover: self.hover, sel: self.sel, lit, ranks: &self.ranks };
-                if self.mode == Mode::Flat || self.page == Page::Tester { scene::flat(&c) } else { scene::orbit(&c, self.cam) }
+                self.scene_cache.get(&c, (self.mode == Mode::Orbit && self.page != Page::Tester).then_some(self.cam))
             }
-            _ => vec![],
+            _ => Arc::new(vec![]),
         };
 
         if self.mode == Mode::Orbit && self.page == Page::Keymap && (self.sel.is_some() || self.focus_t > 0.05) {
             let top = self.layer;
-            faces.retain(|f| f.owner.is_none_or(|o| o.0 == top));
+            Arc::make_mut(&mut faces).retain(|f| f.owner.is_none_or(|o| o.0 == top));
         }
         let focus_box = match (self.focus_key.or(self.sel), self.focus_t > 0.001 && self.page == Page::Keymap) {
-            (Some(k), true) => scene::focus(&mut faces, k, ease(self.focus_t), board_area, self.zoom_mul),
+            (Some(k), true) => scene::focus(Arc::make_mut(&mut faces).as_mut_slice(), k, ease(self.focus_t), board_area, self.zoom_mul),
             _ => None,
         };
         if let Some(s) = self.sel {
@@ -1902,7 +1967,7 @@ impl Render for VialApp {
         };
         let engr = self.engrave.map(|(k, t0)| (k, ((self.t - t0) / 1.2).clamp(0.0, 1.0)));
         if let Some(v) = &self.view {
-            for f in &faces {
+            for f in faces.iter() {
                 prims.push(Prim::Poly { pts: f.poly.clone(), fill: f.fill, line: f.line });
                 let sel = f.hit.is_some() && f.hit == self.sel;
                 let e = engr.filter(|(k, _)| Some(*k) == f.hit).map(|(_, p)| p);
@@ -1917,10 +1982,9 @@ impl Render for VialApp {
                     let e = engr.filter(|(kk, _)| *kk == k).map(|(_, p)| p);
                     prims.extend(label_prims(f, v, true, e));
                 }
-                prims.extend(frame_prims(b, g, ((self.t * 4.0).sin() * 0.5 + 0.5).abs()));
+                prims.extend(frame_prims(b, g, 0.5));
             }
         }
-        let faces = Arc::new(faces);
         self.faces = faces.clone();
 
 
@@ -1987,12 +2051,18 @@ impl Render for VialApp {
             .child(ctl(WindowControlArea::Close, true, ic::CLOSE).id("close").on_click(cx.listener(|s, _, _, cx| s.hide_to_tray(cx))));
 
 
-        let mut dev_list = div().flex().flex_col().gap_1();
+        let mut dev_list = div().w_full().min_w(px(0.0)).flex().flex_col().gap_1();
         if self.tutorial.is_none() {
             for d in self.devices.clone() {
                 let on = self.device.as_ref().is_some_and(|cur| cur.path == d.path);
                 let info = d.clone();
-                dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), on).id(format!("{:?}", d.path)), cx, move |s, cx| {
+                let title = d.title.clone();
+                dev_list = dev_list.child(tap(chip(t, Some(ic::DEVICE), d.title.clone(), on).id(format!("{:?}", d.path))
+                    .w_full().min_w(px(0.0)).overflow_hidden()
+                    .on_hover(cx.listener(move |s, hovered: &bool, _, cx| {
+                        s.device_tip = if *hovered { Some(title.clone()) } else { None };
+                        cx.notify();
+                    })), cx, move |s, cx| {
                     s.auto_connect = false;
                     s.connect(info.clone(), cx)
                 }));
@@ -2016,8 +2086,8 @@ impl Render for VialApp {
                 Page::Combos => e.combos.len(),
                 Page::Overrides => e.overrides.len(),
                 Page::AltRepeat => e.alt_repeat.len(),
-                Page::Settings => e.settings.len(),
-                Page::Lighting => usize::from(e.lighting.any()),
+                Page::Settings => e.settings.len().max(usize::from(e.keychron.is_some())),
+                Page::Lighting => usize::from(e.lighting.any() || e.via_rgb_matrix.is_some() || e.keychron.as_ref().is_some_and(|k| k.rgb.is_some())),
                 _ => 1,
             })
         };
@@ -2033,7 +2103,7 @@ impl Render for VialApp {
                 Page::Combos => "Trigger a keycode by pressing multiple keys together",
                 Page::Overrides => "Change a key's output when specific modifiers are held",
                 Page::AltRepeat => "Customize alternate repeat-key pairs",
-                Page::Settings => "Tune QMK firmware settings, Keychron controls, and battery",
+                Page::Settings => "Tune QMK firmware settings and supported Keychron controls",
                 Page::Lighting => "Adjust VialRGB, underglow, and backlight",
                 Page::Tester => "Test keys live in Typing mode or raw PCB switches in Matrix mode",
                 Page::Toolbox => "Flash firmware, convert QMK folders, or extract vial.json",
@@ -2416,7 +2486,7 @@ impl Render for VialApp {
                     )
             }))
             .children(self.tutorial_overlay(cx, vw, vh))
-            .children(self.tip.map(|text| {
+            .children(self.device_tip.as_deref().or(self.tip).map(|text| {
                 div()
                     .absolute()
                     .left(px(SIDEBAR + 16.0))
@@ -2429,7 +2499,8 @@ impl Render for VialApp {
                     .border_color(rgba(t.border()))
                     .text_xs()
                     .text_color(rgba(t.text()))
-                    .child(text)
+                    .max_w(px((vw - SIDEBAR - 32.0).max(100.0)))
+                    .child(text.to_owned())
             }))
             .child(unlock_scene)
             .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {

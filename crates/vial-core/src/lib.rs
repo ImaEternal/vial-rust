@@ -97,7 +97,7 @@ impl Transport for HidTransport {
                     let len = n.min(MSG_LEN);
                     out[..len].copy_from_slice(&raw[..len]);
                 }
-                if !peek::is_push(&out) {
+                if !peek::is_push(&out) && !keychron::is_notification(&out, msg) {
                     return Ok(out);
                 }
                 raw = [0u8; MSG_LEN + 1];

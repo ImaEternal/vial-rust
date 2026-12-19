@@ -322,6 +322,7 @@ pub struct Extras {
     pub supported_settings: BTreeSet<u16>,
     pub settings: BTreeMap<u16, u32>,
     pub lighting: Lighting,
+    pub via_rgb_matrix: Option<crate::keychron::MatrixLighting>,
     pub unlocked: bool,
     pub caps_word: bool,
     pub layer_lock: bool,
@@ -329,7 +330,6 @@ pub struct Extras {
     pub custom_keys: Vec<CustomKey>,
     pub keychron: Option<crate::keychron::KeychronInfo>,
     pub qmaf_actions: Option<u8>,
-    pub battery_halves: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -381,13 +381,11 @@ impl Keyboard {
         self.probe("macros", true, Self::load_macros);
         self.probe("QMK settings", vp >= 4, Self::load_settings);
         self.probe("lighting", true, Self::load_lighting);
+        self.probe("RGB matrix", crate::keychron::matrix_effects(&self.definition["menus"]).is_some(), Self::load_via_rgb_matrix);
         self.ex.unlocked = vp < 0;
         self.probe("unlock", vp >= 0, Self::load_unlock);
         if !self.demo {
             self.ex.keychron = self.probe_keychron();
-            if vp >= 6 && let Ok(r) = self.send(&[0x08, 0xE8, 0x01]) && r[0] == 0x08 && r[1] == 0xE8 && r[2] == 0x01 {
-                self.ex.battery_halves = Some((r[3], r[4]));
-            }
         }
     }
 

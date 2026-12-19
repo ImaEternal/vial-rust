@@ -176,7 +176,7 @@ pub const STEPS: &[TourStep] = &[
     },
     TourStep {
         title: "QMK Settings & Hardware",
-        body: "Tune tapping term, combos, mouse keys, Auto Shift, and more. Supported Keychron and split boards also show polling rate, NKRO, debounce, and battery status.",
+        body: "Tune tapping term, combos, mouse keys, Auto Shift, and more. Supported Keychron boards also show polling rate, NKRO, debounce, wireless sleep, and Hall-effect controls in the Device tab.",
         tips: &[
             "Switch category tabs to see every firmware option your board supports.",
             "Changes apply right away when you toggle or adjust values.",

@@ -106,7 +106,7 @@ pub fn chip(t: Theme, ic: Option<&'static str>, label: impl Into<SharedString>, 
         .border_color(rgba(t.border()))
         .hover(move |s| if on { s } else { s.bg(rgba(t.panel_hover())) })
         .when_some(ic, |d, i| d.child(icon(i, 15.0, ink)))
-        .child(label.into())
+        .child(div().min_w(px(0.0)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(label.into()))
 }
 
 pub fn toggle(t: Theme, label: impl Into<SharedString>, on: bool) -> Div {

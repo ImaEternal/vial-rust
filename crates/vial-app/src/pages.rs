@@ -1,6 +1,7 @@
 
 
 use gpui_kit::*;
+use gpui_kit::prelude::FluentBuilder;
 use vial_core::{AltRepeat, KeyOverride, MacroAction, TapDance, ar, ko, setting_tabs};
 
 use crate::ui::{self, chip, ic, icon, panel, round_btn, slot_box, tap, toggle};
@@ -474,91 +475,27 @@ impl VialApp {
 
     pub fn page_settings(&self, cx: &mut Context<Self>, r: Rect) -> Div {
         let t = self.theme;
-        let Some(v) = self.view.as_ref().filter(|v| !v.ex.settings.is_empty() || v.ex.keychron.is_some() || v.ex.battery_halves.is_some()) else { return self.unsupported(r, "QMK settings") };
+        let Some(v) = self.view.as_ref().filter(|v| !v.ex.settings.is_empty() || v.ex.keychron.is_some()) else { return self.unsupported(r, "QMK settings") };
         let tabs: Vec<_> = setting_tabs().iter().filter(|tab| tab.fields.iter().any(|f| v.ex.supported_settings.contains(&f.qsid))).collect();
-        let ti = self.tab.min(tabs.len().saturating_sub(1));
+        let hardware = v.ex.keychron.is_some();
+        let offset = usize::from(hardware);
+        let active = self.tab.min((tabs.len() + offset).saturating_sub(1));
+        let device_tab = hardware && active == 0;
+        let ti = active.saturating_sub(offset);
         let mut tab_row = div().flex().flex_wrap().gap_2();
+        if hardware {
+            tab_row = tab_row.child(tap(chip(t, None, "Device", device_tab).id("device-settings"), cx, |s, _| { s.tab = 0; s.slot = Slot::Key; s.kc_edit.name_edit = false; }));
+        }
         for (n, tab) in tabs.iter().enumerate() {
-            tab_row = tab_row.child(tap(chip(t, None, tab.name.clone(), n == ti).id(("stab", n)), cx, move |s, _| s.tab = n));
+            tab_row = tab_row.child(tap(chip(t, None, tab.name.clone(), !device_tab && n == ti).id(("stab", n)), cx, move |s, _| { s.tab = n + offset; s.slot = Slot::Key; s.kc_edit.name_edit = false; }));
         }
         let mut list = div().id("settings-list").flex_1().flex().flex_col().gap_1().overflow_y_scroll();
-        if let Some((l_bat, r_bat)) = v.ex.battery_halves {
-            list = list.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).py_1().child(format!("Split battery · Left {l_bat}% · Right {r_bat}%")));
+
+        if device_tab {
+            list = list.child(self.keychron_device_controls(cx));
         }
-        if let Some(kc) = &v.ex.keychron {
-            let meta = match kc.battery {
-                Some(b) => format!("Keychron {} · Battery {b}%", kc.firmware_version),
-                None => format!("Keychron {}", kc.firmware_version),
-            };
-            list = list.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).py_1().child(meta));
-            if let Some(rate) = kc.report_rate {
-                let mut row = div().flex().flex_wrap().items_center().gap_1().py_1().child(div().text_sm().text_color(rgba(t.text())).mr_2().child("Polling rate"));
-                for div_val in [0u8, 1, 2, 3, 4] {
-                    let lbl = vial_core::keychron::report_rate_label(div_val);
-                    row = row.child(tap(chip(t, None, lbl, rate == div_val).id(("kcrate", div_val as usize)), cx, move |s, cx| {
-                        if let Some(v) = &mut s.view && let Some(k) = &mut v.ex.keychron { k.report_rate = Some(div_val); }
-                        s.write(cx, format!("Polling rate set to {lbl}."), move |kb| kb.keychron_set_report_rate(div_val));
-                    }));
-                }
-                list = list.child(row);
-            }
-            if let Some(nkro) = kc.nkro {
-                list = list.child(tap(toggle(t, "NKRO (N-Key Rollover)", nkro).id("kcnkro"), cx, move |s, cx| {
-                    let next = !nkro;
-                    if let Some(v) = &mut s.view && let Some(k) = &mut v.ex.keychron { k.nkro = Some(next); }
-                    s.write(cx, "NKRO updated.", move |kb| kb.keychron_set_nkro(next));
-                }));
-            }
-            if let Some(prof) = kc.he_profile {
-                let mut row = div().flex().items_center().gap_1().py_1().child(div().text_sm().text_color(rgba(t.text())).mr_2().child("Hall-Effect profile"));
-                for p in 0..3u8 {
-                    row = row.child(tap(chip(t, None, format!("Profile {}", p + 1), prof == p).id(("kche", p as usize)), cx, move |s, cx| {
-                        if let Some(v) = &mut s.view && let Some(k) = &mut v.ex.keychron { k.he_profile = Some(p); }
-                        s.write(cx, format!("HE profile {} active.", p + 1), move |kb| kb.keychron_select_he_profile(p));
-                    }));
-                }
-                row = row.child(tap(chip(t, None, "Calibrate", false).id("kccal"), cx, |s, cx| s.write(cx, "HE calibration started.", |kb| kb.keychron_calibrate_he())));
-                list = list.child(row);
-                let mut travel = div().flex().flex_wrap().items_center().gap_1().py_1().child(div().text_sm().text_color(rgba(t.text())).mr_2().child("Actuation / Rapid Trigger"));
-                for (lbl, act, rt, on) in [("0.5mm RT", 5u8, 2u8, true), ("1.0mm RT", 10, 3, true), ("1.5mm", 15, 0, false), ("2.0mm", 20, 0, false)] {
-                    travel = travel.child(tap(chip(t, None, lbl, false).id(("kctrv", act as usize)), cx, move |s, cx| {
-                        s.write(cx, format!("HE travel set ({lbl})."), move |kb| kb.keychron_set_he_travel(act, rt, on));
-                    }));
-                }
-                list = list.child(travel);
-            }
-            if let Some((mode, ms)) = kc.debounce {
-                list = list.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .py_1()
-                        .child(div().flex_1().text_sm().text_color(rgba(t.text())).child(format!("Debounce ({ms} ms)")))
-                        .child(tap(round_btn(t, "−").id("kcdb-"), cx, move |s, cx| {
-                            let next = ms.saturating_sub(1);
-                            if let Some(v) = &mut s.view && let Some(k) = &mut v.ex.keychron { k.debounce = Some((mode, next)); }
-                            s.write(cx, format!("Debounce set to {next} ms."), move |kb| kb.keychron_set_debounce(mode, next));
-                        }))
-                        .child(tap(round_btn(t, "+").id("kcdb+"), cx, move |s, cx| {
-                            let next = (ms + 1).min(50);
-                            if let Some(v) = &mut s.view && let Some(k) = &mut v.ex.keychron { k.debounce = Some((mode, next)); }
-                            s.write(cx, format!("Debounce set to {next} ms."), move |kb| kb.keychron_set_debounce(mode, next));
-                        })),
-                );
-            }
-            if kc.has(vial_core::keychron::feat::BLUETOOTH) || kc.has(vial_core::keychron::feat::P24G) {
-                let mut lpm = div().flex().items_center().gap_1().py_1().child(div().text_sm().text_color(rgba(t.text())).mr_2().child("Wireless sleep"));
-                for (lbl, bl, idle) in [("1 min / 5 min", 60u16, 300u16), ("2 min / 10 min", 120, 600), ("5 min / 30 min", 300, 1800)] {
-                    lpm = lpm.child(tap(chip(t, None, lbl, false).id(("kclpm", bl as usize)), cx, move |s, cx| {
-                        s.write(cx, format!("Wireless sleep set ({lbl})."), move |kb| kb.keychron_set_lpm(bl, idle));
-                    }));
-                }
-                list = list.child(lpm);
-            }
-        }
-        if let Some(tab) = tabs.get(ti) {
-            for (fi, f) in tab.fields.iter().filter(|f| v.ex.supported_settings.contains(&f.qsid)).enumerate() {
+        if let Some(tab) = tabs.get(ti).filter(|_| !device_tab) {
+            for (fi, f) in tab.fields.iter().filter(|f| v.ex.supported_settings.contains(&f.qsid) && !(f.qsid == 21 && f.bit == 7 && v.ex.keychron.as_ref().is_some_and(|k| k.nkro.is_some()))).enumerate() {
                 let cur = v.ex.settings.get(&f.qsid).copied().unwrap_or(0);
                 let q = f.qsid;
                 if f.boolean {
@@ -593,9 +530,9 @@ impl VialApp {
                 .gap_3()
                 .child(tab_row)
                 .child(list)
-                .child(div().flex().child(tap(chip(t, Some(ic::SYNC), "Reset all to defaults", false).id("sreset"), cx, |s, cx| {
+                .when(!device_tab, |d| d.child(div().flex().child(tap(chip(t, Some(ic::SYNC), "Reset all to defaults", false).id("sreset"), cx, |s, cx| {
                     s.write(cx, "Settings reset to the keyboard's defaults.", |kb| kb.reset_settings());
-                }))),
+                })))),
         )
     }
 
@@ -609,7 +546,7 @@ impl VialApp {
 
     pub fn page_lighting(&self, cx: &mut Context<Self>, r: Rect) -> Div {
         let t = self.theme;
-        let Some(v) = self.view.as_ref().filter(|v| v.ex.lighting.any()) else { return self.unsupported(r, "Lighting") };
+        let Some(v) = self.view.as_ref().filter(|v| v.ex.lighting.any() || v.ex.via_rgb_matrix.is_some() || v.ex.keychron.as_ref().is_some_and(|k| k.rgb.is_some())) else { return self.unsupported(r, "Lighting") };
         let l = v.ex.lighting.clone();
         let stepper = |cx: &mut Context<Self>, id: &'static str, label: &'static str, val: u8, step: i32, max: u8, f: fn(&mut VialApp, &mut Context<VialApp>, u8)| {
             div()
@@ -632,6 +569,7 @@ impl VialApp {
             row
         };
         let mut body = div().id("light-body").flex_1().flex().flex_col().gap_3().overflow_y_scroll();
+        body = body.child(self.keychron_matrix_controls(cx)).child(self.keychron_rgb_controls(cx));
         if l.vialrgb {
             let cur = l.rgb_mode;
             let mut effects = div().flex().flex_wrap().gap_1();
@@ -668,9 +606,9 @@ impl VialApp {
                 .child(tap(toggle(t, "Breathing", l.backlight_effect != 0).id("bbreath"), cx, move |s, cx| s.upd_backlight(cx, None, Some(u8::from(l.backlight_effect == 0)))));
         }
         shell(r).child(
-            panel(t).flex_1().flex().flex_col().gap_3().child(body).child(div().flex().child(tap(chip(t, Some(ic::SAVE), "Keep these lights after unplugging", false).id("lsave"), cx, |s, cx| {
+            panel(t).flex_1().flex().flex_col().gap_3().child(body).when(l.any(), |d| d.child(div().flex().child(tap(chip(t, Some(ic::SAVE), "Keep these lights after unplugging", false).id("lsave"), cx, |s, cx| {
                 s.write(cx, "Lighting saved on the keyboard.", |kb| kb.save_lighting());
-            }))),
+            })))),
         )
     }
 
