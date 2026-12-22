@@ -5,14 +5,26 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the Linux package to
-        default: v0.2.0
+        description: Release tag to attach packages to
+        default: v0.2.13
+      macos_only:
+        description: Build only the macOS package
+        type: boolean
+        default: false
+      macos_runner:
+        description: macOS runner
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
 
 permissions:
   contents: write
 
 jobs:
   linux:
+    if: ${{ !inputs.macos_only }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +61,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name || inputs.tag }}" vial-linux-x86_64.tar.gz --clobber
   macos:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
