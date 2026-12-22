@@ -18,6 +18,7 @@ on:
         options:
           - macos-latest
           - macos-15
+          - macos-15-intel
 
 permissions:
   contents: write
@@ -69,8 +70,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p vial-core -p vial-toolbox
-      - run: cargo build -p vial-app --release
-      - run: sh packaging/macos/build_dmg.sh
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo build -p vial-app --release --target aarch64-apple-darwin
+      - run: |
+          mkdir -p target/release
+          cp target/aarch64-apple-darwin/release/vial-app target/release/vial-app
+          sh packaging/macos/build_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos
