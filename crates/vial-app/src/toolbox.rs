@@ -276,12 +276,13 @@ impl VialApp {
             [f, ..] => format!("{} ready{}", f.name, tb.found.get(1).map_or(String::new(), |_| " (flashing the first one)".into())),
         };
         let lines: Vec<String> = tb.log.lock().map(|l| l.iter().rev().take(200).rev().cloned().collect()).unwrap_or_default();
-        let mut console = div().id("tb-log").flex_1().flex().flex_col().overflow_y_scroll().p_2().rounded_lg().bg(rgba(t.panel())).font_family(crate::ui::MONO);
+        let mut console = div().id("tb-log").min_h(px(100.0)).flex_1().flex().flex_col().overflow_y_scroll().p_2().rounded_lg().bg(rgba(t.panel())).font_family(crate::ui::MONO);
         for l in lines {
             console = console.child(div().text_xs().text_color(rgba(t.text())).child(l));
         }
         shell(r).child(
             panel(t)
+                .id("toolbox-body").overflow_y_scroll()
                 .flex_1()
                 .flex()
                 .flex_col()
@@ -293,14 +294,14 @@ impl VialApp {
                         .items_center()
                         .gap_3()
                         .child(tap(chip(t, Some(ic::OPEN), "Choose file", false).id("tb-open"), cx, |s, cx| s.pick_firmware(cx)))
-                        .child(div().flex_1().text_sm().text_color(rgba(t.text())).child(file)),
+                        .child(div().flex_1().min_w(px(0.0)).truncate().text_sm().text_color(rgba(t.text())).child(file)),
                 )
                 .child(caption(t, "KEYBOARD"))
                 .child(div().text_sm().text_color(rgba(t.text())).child(status))
                 .child(chips)
                 .child(
                     div()
-                        .flex()
+                        .flex().flex_wrap()
                         .gap_2()
                         .child(tap(chip(t, Some(ic::PLAY), if tb.flashing { "Flashing…" } else { "Flash" }, !tb.flashing && tb.file.is_some() && !tb.found.is_empty()).id("tb-flash"), cx, |s, cx| if !s.toolbox.flashing { s.flash_now(cx) }))
                         .child(tap(chip(t, Some(ic::DIAG), if tb.console.is_some() { "Stop console" } else { "Show keyboard console" }, tb.console.is_some()).id("tb-console"), cx, |s, _| {

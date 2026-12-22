@@ -142,7 +142,7 @@ pub fn parse(keymap: &Value, rows: usize, cols: usize) -> Result<Vec<Key>, Strin
             }
             continue;
         };
-        for (k, item) in row.iter().enumerate() {
+        for (_k, item) in row.iter().enumerate() {
             if let Some(text) = item.as_str() {
                 let labels = reorder(text, align);
                 let (ww2, hh2) = (if w2 == 0.0 { w } else { w2 }, if h2 == 0.0 { h } else { h2 });
@@ -179,9 +179,6 @@ pub fn parse(keymap: &Value, rows: usize, cols: usize) -> Result<Vec<Key>, Strin
                 (w, h, x2, y2, w2, h2, decal) = (1.0, 1.0, 0.0, 0.0, 0.0, 0.0, false);
             } else if let Some(p) = item.as_object() {
                 let f = |n: &str| p.get(n).and_then(Value::as_f64).map(|v| v as f32);
-                if k != 0 && (p.contains_key("r") || p.contains_key("rx") || p.contains_key("ry")) {
-                    return Err("rotation can only be specified on the first key in a row".into());
-                }
                 if let Some(v) = f("r") {
                     rot = v;
                 }
@@ -244,6 +241,15 @@ mod tests {
         let k = &parse(&km, 1, 1).unwrap()[0];
         let c = k.polys((0.0, 0.0))[0][1];
         assert!((c.0 - 5.0).abs() < 1e-5 && (c.1 - 1.0).abs() < 1e-5, "{c:?}");
+    }
+
+    #[test]
+    fn supports_rotation_changes_within_a_row() {
+        let km = json!([["0,0", {"r":15,"rx":4,"ry":1}, "0,1"]]);
+        let k = parse(&km, 1, 2).unwrap();
+        assert_eq!(k.len(), 2);
+        assert_eq!((k[1].x, k[1].y), (4.0, 1.0));
+        assert_eq!(k[1].target, Target::Matrix(0, 1));
     }
 
     #[test]

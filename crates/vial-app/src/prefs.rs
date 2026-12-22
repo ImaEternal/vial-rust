@@ -105,6 +105,7 @@ impl VialApp {
             .flex()
             .items_center()
             .gap_4()
+            .flex_wrap()
             .child(screen)
             .child(
                 div()
@@ -153,6 +154,21 @@ impl VialApp {
                 .overflow_y_scroll()
                 .child(row("Key labels", "Changes the letters drawn on the keys to match your layout. The keys still send the same codes."))
                 .child(langs)
+                .child(row("VIA definitions", "The bundled catalogue works offline. Online lookup downloads the official VIA catalogue and saves matching definitions locally."))
+            .child(tap(toggle(t, "Find missing VIA definitions online", st.online_definitions).id("p-via-online"), cx, |s, _| {
+                s.settings.online_definitions = !s.settings.online_definitions;
+                s.settings.save();
+            }))
+            .child(row("Key picker", "Choose keys by their keyboard position or from the alphabetical list. Search works in both modes."))
+                .child(div().flex().flex_wrap().gap_2()
+                    .child(tap(chip(t, Some(ic::KEYBOARD), "Keyboard layout", st.visual_key_picker).id("picker-visual"), cx, |s, _| {
+                        s.settings.visual_key_picker = true;
+                        s.settings.save();
+                    }))
+                    .child(tap(chip(t, None, "Alphabetical", !st.visual_key_picker).id("picker-alphabetical"), cx, |s, _| {
+                        s.settings.visual_key_picker = false;
+                        s.settings.save();
+                    })))
                 .child(tap(toggle(t, "Show each key's code under its name", st.show_hex).id("p-hex"), cx, |s, _| {
                     s.settings.show_hex = !s.settings.show_hex;
                     s.settings.save();

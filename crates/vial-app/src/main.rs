@@ -8,7 +8,11 @@ mod icon;
 mod keypeek;
 mod keystate;
 mod platform;
+mod windows_compat;
+mod layout;
+mod picker_layout;
 mod prefs;
+mod via;
 mod presets;
 mod settings;
 mod pages;
@@ -40,8 +44,7 @@ use toolbox::ToolboxState;
 use vial_core::{DeviceInfo, Extras, Key, Keyboard, LayoutLabel, MacroAction, Placed, Snapshot, Target, keycodes};
 
 const TITLEBAR: f32 = 44.0;
-const SIDEBAR: f32 = 236.0;
-const PICKER: f32 = 316.0;
+
 const LIME: u32 = 0xA3FF12;
 #[cfg(test)]
 static UI_PREVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -211,6 +214,9 @@ pub struct VialApp {
     zoom_mul: f32,
 
     connecting: bool,
+    recovery: Option<via::Recovery>,
+    connect_seq: u64,
+    settings_reset_confirm: bool,
 
     ranks: Vec<f32>,
 
@@ -431,11 +437,16 @@ fn with_hid<R: Send + 'static>(f: impl FnOnce(&mut hidapi::HidApi) -> Result<R, 
     rrx.recv().map_err(|_| "hid thread failed".to_string())?
 }
 
-fn profiles() -> Vec<vial_core::Profile> {
+fn saved_profiles() -> Vec<vial_core::Profile> {
     let mut v = Vec::new();
     if let Some(dir) = dirs::data_local_dir().map(|d| d.join("Vial").join("profiles")) {
         v.extend(std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).filter_map(|t| vial_core::Profile::parse(&t).ok()));
     }
+    v
+}
+
+fn profiles() -> Vec<vial_core::Profile> {
+    let mut v = saved_profiles();
     v.extend(vial_core::builtin_profiles());
     v
 }
@@ -469,6 +480,9 @@ impl VialApp {
             focus_t: 0.0,
             zoom_mul: 1.0,
             connecting: false,
+            recovery: None,
+            connect_seq: 0,
+            settings_reset_confirm: false,
             ranks: vec![],
             layer_changed: -10.0,
             original: None,
@@ -560,9 +574,9 @@ impl VialApp {
                         s.devices = devs;
                         cx.notify();
                     }
-                    if s.auto_connect && s.tutorial.is_none() {
+                    if s.auto_connect && s.tutorial.is_none() && s.recovery.is_none() && !s.connecting {
                         let known = profiles();
-                        if let Some(d) = s.devices.iter().find(|d| d.is_vial || d.xap || known.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).cloned() {
+                        if let Some(d) = s.devices.iter().find(|d| d.is_vial || d.xap || known.iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id)) || vial_core::catalog::entries().iter().any(|p| (p.vendor_id, p.product_id) == (d.vendor_id, d.product_id))).cloned() {
                             s.auto_connect = false;
                             s.connect(d, cx);
                         }
@@ -689,8 +703,14 @@ impl VialApp {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
-                let Some(action) = tray::poll() else { continue };
+                let action = tray::poll();
                 let ok = this.update(cx, |s, cx| {
+                    let running = matches!(glass::state(s.hwnd), glass::GlassState::Running);
+                    if s.glass != running {
+                        s.glass = running;
+                        cx.notify();
+                    }
+                    let Some(action) = action else { return };
                     match action {
                         tray::Action::Quit => {
                             tray::shutdown();
@@ -722,6 +742,7 @@ impl VialApp {
     }
 
     fn use_keyboard(&mut self, kb: Keyboard) {
+        self.settings_reset_confirm = false;
         self.kc_edit = keychron_ui::Editor::default();
         self.view = Some(View::of(&kb));
         self.sync_keychron_editor();
@@ -743,68 +764,7 @@ impl VialApp {
     }
 
     fn connect(&mut self, info: DeviceInfo, cx: &mut Context<Self>) {
-        let device = info.clone();
-        self.connecting = true;
-        self.say(Kind::Info, format!("Opening {}…", info.title));
-        cx.notify();
-        let task = cx.background_executor().spawn(async move {
-            let info_open = info.clone();
-            let first = with_hid(move |api| {
-                let _ = api.refresh_devices();
-                let found = (!info_open.is_vial && !info_open.xap).then(|| profiles().into_iter().find(|p| (p.vendor_id, p.product_id) == (info_open.vendor_id, info_open.product_id))).flatten();
-                if let Some(p) = found {
-                    return vial_core::open_profile(api, &info_open, &p).map_err(|e| e.to_string());
-                }
-                vial_core::open(api, &info_open).map_err(|e| e.to_string())
-            });
-            match first {
-                Ok(kb) => Ok(kb),
-                Err(_) if !info.is_vial && !info.xap => {
-                    let Some(path) = rfd::FileDialog::new()
-                        .set_title(format!("Select VIA JSON definition for {}", info.title))
-                        .add_filter("VIA definition", &["json"])
-                        .pick_file()
-                    else {
-                        return Err("no VIA definition selected".into());
-                    };
-                    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-                    let profile = vial_core::Profile::parse(&text)?;
-                    if let Some(dir) = dirs::data_local_dir().map(|d| d.join("Vial").join("profiles")) {
-                        let _ = std::fs::create_dir_all(&dir);
-                        let _ = std::fs::write(dir.join(format!("{:04x}_{:04x}.json", info.vendor_id, info.product_id)), &text);
-                    }
-                    with_hid(move |api| vial_core::open_profile(api, &info, &profile).map_err(|e| e.to_string()))
-                }
-                Err(e) => Err(e),
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let res = task.await;
-            this.update(cx, |s, cx| {
-                s.connecting = false;
-                match res {
-                    Ok(kb) => {
-                        let name = kb.name.clone();
-                        let empty_uid = kb.keyboard_id == 0 && !kb.demo && kb.vial_protocol >= 0;
-                        s.use_keyboard(kb);
-                        s.device = Some(device);
-                        s.sync_peek(cx);
-                        let missing: Vec<&str> = s.view.as_ref().map(|v| v.ex.support.iter().filter(|(_, st)| matches!(st, vial_core::Support::Failed(_))).map(|(n, _)| *n).collect()).unwrap_or_default();
-                        if !missing.is_empty() {
-                            s.say(Kind::Info, format!("Connected to {name}. Could not read: {}.", missing.join(", ")));
-                        } else if empty_uid {
-                            s.say(Kind::Warn, format!("Connected to {name} (empty UID 0x0 — saved layouts may collide)."));
-                        } else {
-                            s.say(Kind::Ok, format!("Connected to {name}."));
-                        }
-                    }
-                    Err(e) => s.say(Kind::Err, format!("Could not open the keyboard ({e}). Unplug it, plug it back in and try again.")),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.start_via_connection(info, None, cx);
     }
 
 
@@ -846,6 +806,7 @@ impl VialApp {
         self.page.picks_keys() || (self.page == Page::Settings && matches!(self.slot, Slot::KeychronDks(_) | Slot::KeychronSnap(_)))
     }
     fn set_page(&mut self, p: Page, cx: &mut Context<Self>) {
+        self.settings_reset_confirm = false;
         self.kc_edit.name_edit = false;
         self.page = p;
         self.entry = 0;
@@ -1399,7 +1360,7 @@ impl VialApp {
             Page::AltRepeat => (ic::BACK, "Choose what the Alt Repeat key sends after each key.".into()),
             Page::Macros if locked => (ic::LOCK, "Your keyboard is locked. Press Unlock in the left panel before saving macros.".into()),
             Page::Macros => (ic::PLAY, "Build a macro from text, key presses and delays, then press Save macros.".into()),
-            Page::Settings => (ic::SETTINGS, "These behave like QMK settings. Changes are saved to your keyboard right away.".into()),
+            Page::Settings => (ic::SETTINGS, "Tune keyboard behavior. Changes save to your keyboard immediately.".into()),
             Page::Lighting => (ic::BRIGHT, "Change how your keyboard lights up.".into()),
             Page::Tester if locked && self.tester.mode == TesterMode::Switches => (ic::LOCK, "Testing switches needs the keyboard unlocked. Press Unlock in the left panel when you are ready.".into()),
             Page::Tester => (ic::DIAG, "Press keys on your keyboard. Each key you press lights up here.".into()),
@@ -1613,6 +1574,10 @@ impl VialApp {
     }
 
     fn on_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.recovery.is_some() {
+            if e.keystroke.key == "escape" { self.cancel_recovery(); cx.notify(); }
+            return;
+        }
         self.last_activity = self.t;
         let k = e.keystroke.key.as_str();
         if self.page == Page::Settings && self.kc_edit.name_edit {
@@ -1904,14 +1869,14 @@ impl Render for VialApp {
         self.glass = running;
         let bg = if self.glass { t.wash() } else { t.solid() };
 
-        let (cx0, cw) = (SIDEBAR + 16.0, (vw - SIDEBAR - 32.0).max(200.0));
-        let body_top = TITLEBAR + 72.0;
         let picker_on = self.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, Slot::Macro(..)));
-        let body_bottom = vh - 12.0 - if picker_on { PICKER } else { 0.0 };
+        let layout = layout::Layout::new(vw, vh, picker_on);
+        let (cx0, cw) = (layout.x, layout.width);
+        let (body_top, body_bottom) = (layout.top, layout.bottom);
         let layers = self.view.as_ref().map_or(0, |v| v.layers);
         let has_opts = self.view.as_ref().is_some_and(|v| !v.labels.is_empty());
-        let toolbar_h = 40.0 + if has_opts { 38.0 } else { 0.0 };
-        let area = (cx0, body_top + toolbar_h, cw, (body_bottom - body_top - toolbar_h).max(120.0));
+        let toolbar_h = layout.toolbar_height(has_opts);
+        let area = (cx0, body_top + toolbar_h, cw, (body_bottom - body_top - toolbar_h).max(60.0));
         self.scene_area = area;
 
 
@@ -2041,13 +2006,16 @@ impl Render for VialApp {
                     .flex_1()
                     .h_full()
                     .items_center()
-                    .window_control_area(WindowControlArea::Drag)
+                    .min_w(px(0.0))
+                .overflow_hidden()
+                .window_control_area(WindowControlArea::Drag)
                     .child(div().ml_3().mr_3().size(px(30.0)).flex().items_center().justify_center().when(!t.dark, |d| d.rounded(px(8.0)).bg(rgba(0x0A0A0BFF))).child(canvas(|_, _, _| (), |b, _, w, _| icon::paint(w, f32::from(b.origin.x) + 12.0, f32::from(b.origin.y) + 12.0, 22.0, rgba(0xFFFFFFFF), 1.0)).size(px(24.0))))
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child("Vial"))
-                    .child(div().ml_3().text_sm().text_color(rgba(t.muted())).child(self.view.as_ref().map(|v| v.name.clone()).unwrap_or_default())),
+                    .child(div().ml_3().min_w(px(0.0)).truncate().text_sm().text_color(rgba(t.muted())).child(self.view.as_ref().map(|v| v.name.clone()).unwrap_or_default())),
             )
             .child(tap(chip(t, Some(ic::THEME), theme_label, false).id("theme").mr_2(), cx, |s, _| s.cycle_theme()))
             .child(ctl(WindowControlArea::Min, false, ic::MIN))
+            .child(ctl(WindowControlArea::Max, false, ic::SQUARE))
             .child(ctl(WindowControlArea::Close, true, ic::CLOSE).id("close").on_click(cx.listener(|s, _, _, cx| s.hide_to_tray(cx))));
 
 
@@ -2146,7 +2114,7 @@ impl Render for VialApp {
             .absolute()
             .left_0()
             .top(px(TITLEBAR))
-            .w(px(SIDEBAR))
+            .w(px(layout.sidebar))
             .h(px(vh - TITLEBAR))
             .p_4()
             .flex()
@@ -2247,7 +2215,7 @@ impl Render for VialApp {
             .border_color(rgba(t.border()))
             .child(div().w(px(4.0)).h(px(28.0)).rounded_full().bg(rgba(t.text())))
             .child(icon(gi, 20.0, accent))
-            .child(div().flex_1().text_base().font_weight(FontWeight::MEDIUM).text_color(rgba(t.text())).child(gtext));
+            .child(div().flex_1().min_w(px(0.0)).whitespace_normal().text_sm().font_weight(FontWeight::MEDIUM).text_color(rgba(t.text())).child(gtext));
 
 
         let body = match self.page {
@@ -2264,7 +2232,7 @@ impl Render for VialApp {
             Page::Lighting => self.page_lighting(cx, (cx0, body_top, cw, body_bottom - body_top)),
         };
 
-        let picker = picker_on.then(|| self.picker(cx, cx0, vh - PICKER, cw));
+        let picker = picker_on.then(|| self.picker(cx, cx0, vh - layout.picker, cw, layout.picker - 12.0));
 
 
         let card_shell = || {
@@ -2414,7 +2382,7 @@ impl Render for VialApp {
                     .child(
                         div()
                             .id("med-scroll")
-                            .flex_1()
+                            .flex_1().min_h(px(0.0)).min_w(px(0.0))
                             .w_full()
                             .p_3()
                             .rounded_xl()
@@ -2486,10 +2454,11 @@ impl Render for VialApp {
                     )
             }))
             .children(self.tutorial_overlay(cx, vw, vh))
+            .children(self.recovery_overlay(cx, vw, vh))
             .children(self.device_tip.as_deref().or(self.tip).map(|text| {
                 div()
                     .absolute()
-                    .left(px(SIDEBAR + 16.0))
+                    .left(px(layout.sidebar + 16.0))
                     .bottom(px(12.0))
                     .px_3()
                     .py(px(6.0))
@@ -2499,7 +2468,7 @@ impl Render for VialApp {
                     .border_color(rgba(t.border()))
                     .text_xs()
                     .text_color(rgba(t.text()))
-                    .max_w(px((vw - SIDEBAR - 32.0).max(100.0)))
+                    .max_w(px((vw - layout.sidebar - 32.0).max(100.0)))
                     .child(text.to_owned())
             }))
             .child(unlock_scene)
@@ -2522,7 +2491,7 @@ impl Render for VialApp {
                 cx.listener(|s, e: &MouseDownEvent, window, cx| {
                     s.last_activity = s.t;
                     window.focus(&s.focus, cx);
-                    if s.page != Page::Keymap || s.unlock.is_some() {
+                    if s.page != Page::Keymap || s.unlock.is_some() || s.recovery.is_some() {
                         return;
                     }
                     let p = (f32::from(e.position.x), f32::from(e.position.y));
@@ -2565,7 +2534,7 @@ impl Render for VialApp {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|s, e: &MouseDownEvent, _, cx| {
-                    if s.page != Page::Keymap || s.unlock.is_some() {
+                    if s.page != Page::Keymap || s.unlock.is_some() || s.recovery.is_some() {
                         return;
                     }
                     let p = (f32::from(e.position.x), f32::from(e.position.y));
@@ -2590,7 +2559,7 @@ impl Render for VialApp {
                 }),
             )
             .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.page != Page::Keymap || s.sel.is_none() {
+                if s.page != Page::Keymap || s.sel.is_none() || s.recovery.is_some() {
                     return;
                 }
                 let dy = f32::from(e.delta.pixel_delta(px(20.0)).y);
@@ -2614,7 +2583,7 @@ impl Render for VialApp {
 impl VialApp {
     fn keymap_toolbar(&self, cx: &mut Context<Self>, x: f32, y: f32, w: f32, layers: usize) -> Div {
         let t = self.theme;
-        let mut layer_row = div().flex().gap_2();
+        let mut layer_row = div().id("layer-scroll").min_w(px(0.0)).flex().gap_2().overflow_x_scroll();
         for i in 0..layers {
             layer_row = layer_row.child(
                 tap(chip(t, None, format!("Layer {i}"), i == self.layer).id(("layer", i)), cx, move |s, _| s.go_layer(i))
@@ -2629,7 +2598,7 @@ impl VialApp {
             .gap_1()
             .child(tap(chip(t, Some(ic::SQUARE), "2D", self.mode == Mode::Flat).id("m2"), cx, |s, _| s.mode = Mode::Flat))
             .child(tap(chip(t, Some(ic::CUBE), "3D", self.mode == Mode::Orbit).id("m3"), cx, |s, _| s.mode = Mode::Orbit));
-        let mut options_row = div().flex().gap_2();
+        let mut options_row = div().id("options-scroll").min_w(px(0.0)).flex().gap_2().overflow_x_scroll();
         if let Some(v) = &self.view {
             for (i, l) in v.labels.iter().enumerate() {
                 let cur = self.kb.as_ref().and_then(|k| k.try_lock().ok().map(|k| k.layout_choice(i))).unwrap_or(0);
@@ -2653,14 +2622,14 @@ impl VialApp {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().justify_between().items_center().child(layer_row).child(div().flex().gap_2().children(zoom_out).child(tap(chip(t, Some(ic::COPY), "Copy layer", false).id("lcopy"), cx, |s, _| s.copy_layer())).child(tap(chip(t, Some(ic::PASTE), "Paste layer", self.layer_clip.is_some()).id("lpaste"), cx, |s, cx| s.paste_layer(cx))).child(tap(chip(t, Some(ic::SYNC), if self.t - self.reset_armed < 4.0 { "Sure? Click again" } else { "Reset layer" }, self.t - self.reset_armed < 4.0).id("lreset"), cx, |s, cx| s.reset_layer(cx))).child(mode_row)))
+            .child(div().flex().when(w < 1000.0, |d| d.flex_col().gap_2()).justify_between().child(layer_row).child(div().id("layer-actions-scroll").min_w(px(0.0)).flex().gap_2().overflow_x_scroll().children(zoom_out).child(tap(chip(t, Some(ic::COPY), "Copy layer", false).id("lcopy"), cx, |s, _| s.copy_layer())).child(tap(chip(t, Some(ic::PASTE), "Paste layer", self.layer_clip.is_some()).id("lpaste"), cx, |s, cx| s.paste_layer(cx))).child(tap(chip(t, Some(ic::SYNC), if self.t - self.reset_armed < 4.0 { "Sure? Click again" } else { "Reset layer" }, self.t - self.reset_armed < 4.0).id("lreset"), cx, |s, cx| s.reset_layer(cx))).child(mode_row)))
             .child(div().text_xs().text_color(rgba(t.muted())).child(hint))
             .child(options_row)
     }
 
-    fn picker(&self, cx: &mut Context<Self>, x: f32, y: f32, w: f32) -> Div {
+    fn picker(&self, cx: &mut Context<Self>, x: f32, y: f32, w: f32, h: f32) -> Div {
         let t = self.theme;
-        let mut groups = div().flex().flex_wrap().gap_1();
+        let mut groups = div().id("picker-groups").min_w(px(0.0)).flex().gap_1().overflow_x_scroll();
         let mut all: Vec<(&'static str, &'static str)> = keycodes::GROUPS.to_vec();
         all.push(("macro", "Macros"));
         all.push(("td", "Tap Dance"));
@@ -2670,7 +2639,7 @@ impl VialApp {
         all.push(("any", "Any"));
         all.push(("usecase", "Use cases"));
         for (id, name) in all {
-            groups = groups.child(tap(chip(t, None, name, self.group == id).id(id), cx, move |s, _| s.group = id));
+            groups = groups.child(tap(chip(t, None, name, self.group == id).flex_shrink_0().id(id), cx, move |s, _| s.group = id));
         }
         let (proto, layers, ex) = match &self.view {
             Some(v) => (v.proto(), v.layers, Some(&v.ex)),
@@ -2701,8 +2670,27 @@ impl VialApp {
                 g => proto.in_group(g).filter(|k| !k.masked).map(|k| (k.code, if k.label.is_empty() { k.id.to_string() } else { k.label.replace('\n', " ") })).collect(),
             }
         };
+        let visual = self.settings.visual_key_picker && self.group == "basic" && self.key_search.is_empty();
+        let mut keyboard = div().flex().flex_col().gap_1().mb_3();
+        if visual {
+            let unit = ((w - 32.0).min(900.0) + 4.0) / 15.0;
+            for (row_index, row) in picker_layout::ROWS.iter().enumerate() {
+                let mut keys = div().flex().gap_1().flex_shrink_0();
+                for &(code, units, label) in *row {
+                    let label = self.settings.lang.relabel(code).unwrap_or_else(|| label.to_owned());
+                    keys = keys.child(tap(div().id(("visual-key", code as usize)).w(px(unit * units - 4.0)).h(px(34.0)).flex_shrink_0()
+                        .flex().items_center().justify_center().rounded_md().cursor_pointer().text_xs()
+                        .text_color(rgba(t.text())).bg(rgba(t.panel())).border_1().border_color(rgba(t.border()))
+                        .hover(move |s| s.bg(rgba(t.panel_hover()))).child(label), cx, move |s, cx| s.assign(code, cx)));
+                }
+                keyboard = keyboard.child(keys.id(("visual-row", row_index)));
+            }
+        }
         let mut grid = div().flex().flex_wrap().gap_1().content_start();
         for (n, (code, label)) in entries.into_iter().enumerate() {
+            if visual && picker_layout::ROWS.iter().flat_map(|row| row.iter()).any(|key| key.0 == code) {
+                continue;
+            }
             grid = grid.child(tap(
                 div()
                     .id(("kc", n))
@@ -2725,6 +2713,7 @@ impl VialApp {
                 move |s, cx| s.assign(code, cx),
             ));
         }
+        let grid = div().flex().flex_col().children(visual.then_some(keyboard)).child(grid);
         let parsed = proto.parse(&self.any_text);
         let any_box = div()
             .flex()
@@ -2734,7 +2723,7 @@ impl VialApp {
             .child(tap(
                 div()
                     .id("any-box")
-                    .w(px(520.0))
+                    .w(px((w - 32.0).min(520.0)))
                     .h(px(44.0))
                     .px_3()
                     .flex()
@@ -2767,7 +2756,7 @@ impl VialApp {
             use_cases = use_cases.child(tap(
                 div()
                     .id(("preset", i))
-                    .w(px(300.0))
+                    .w(px((w - 32.0).min(300.0)))
                     .p_3()
                     .flex()
                     .flex_col()
@@ -2805,7 +2794,7 @@ impl VialApp {
             .left(px(x))
             .top(px(y))
             .w(px(w))
-            .h(px(PICKER - 12.0))
+            .h(px(h))
             .flex()
             .flex_col()
             .gap_2()
@@ -2838,13 +2827,13 @@ impl VialApp {
                         ),
                     ),
             )
-            .child(groups)
-            .child(wrap_row)
-            .child(div().id("picker-scroll").flex_1().overflow_y_scroll().child(match self.group {
+            .child(div().id("picker-scroll").flex_1().min_h(px(0.0)).overflow_y_scroll()
+                .child(groups.mb_2())
+                .child(match self.group {
                 "any" => any_box,
                 "usecase" => use_cases,
                 _ => grid,
-            }))
+            }).child(wrap_row.mt_2()))
     }
 }
 
@@ -2933,15 +2922,28 @@ fn main() {
         })
         .detach();
         let saved_bounds = Settings::load().win_bounds;
-        let bounds = match saved_bounds {
-            Some([x, y, w, h]) => Bounds::new(point(px(x as f32), px(y as f32)), size(px(w as f32), px(h as f32))),
-            None => Bounds::centered(None, size(px(1320.0), px(860.0)), cx),
-        };
+        let display = saved_bounds.and_then(|[x, y, _, _]| cx.displays().into_iter().find(|d| {
+            let b = d.bounds();
+            x as f32 >= f32::from(b.origin.x) && (x as f32) < f32::from(b.origin.x + b.size.width)
+                && y as f32 >= f32::from(b.origin.y) && (y as f32) < f32::from(b.origin.y + b.size.height)
+        })).or_else(|| cx.primary_display());
+        let available = display.map(|d| d.visible_bounds()).unwrap_or_else(|| Bounds::centered(None, size(px(1320.0), px(860.0)), cx));
+        let min_w = 900.0_f32.min(f32::from(available.size.width));
+        let min_h = 600.0_f32.min(f32::from(available.size.height));
+        let [x, y, w, h] = saved_bounds.unwrap_or([0, 0, 1320, 860]);
+        let w = (w as f32).clamp(min_w, f32::from(available.size.width));
+        let h = (h as f32).clamp(min_h, f32::from(available.size.height));
+        let left = f32::from(available.origin.x);
+        let top = f32::from(available.origin.y);
+        let right = left + f32::from(available.size.width) - w;
+        let bottom = top + f32::from(available.size.height) - h;
+        let (x, y) = if saved_bounds.is_some() { ((x as f32).clamp(left, right), (y as f32).clamp(top, bottom)) } else { ((left + right) / 2.0, (top + bottom) / 2.0) };
+        let bounds = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            is_resizable: false,
-            window_min_size: Some(size(px(1320.0), px(860.0))),
-            window_background: WindowBackgroundAppearance::Transparent,
+            is_resizable: true,
+            window_min_size: Some(size(px(min_w), px(min_h))),
+            window_background: if windows_compat::glass_supported() && std::env::var_os("VIAL_NO_GLASS").is_none() { WindowBackgroundAppearance::Transparent } else { WindowBackgroundAppearance::Opaque },
             titlebar: Some(TitlebarOptions { title: Some("Vial".into()), appears_transparent: true, ..Default::default() }),
             ..Default::default()
         };
@@ -2968,7 +2970,7 @@ fn main() {
             })
             .expect("open window");
 
-        if std::env::var_os("VIAL_NO_GLASS").is_none() {
+        if windows_compat::glass_supported() && std::env::var_os("VIAL_NO_GLASS").is_none() {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_millis(500)).await;
                 win.update(cx, |s, _, _| {

@@ -217,6 +217,8 @@ pub fn macro_deserialize(data: &[u8], vial_protocol: i32) -> Vec<MacroAction> {
 #[derive(Debug, Clone)]
 pub struct SettingField {
     pub title: String,
+    pub description: String,
+    pub unit: String,
     pub qsid: u16,
     pub boolean: bool,
     pub width: usize,
@@ -228,6 +230,7 @@ pub struct SettingField {
 #[derive(Debug, Clone)]
 pub struct SettingTab {
     pub name: String,
+    pub description: String,
     pub fields: Vec<SettingField>,
 }
 
@@ -241,12 +244,15 @@ pub fn setting_tabs() -> &'static [SettingTab] {
                 tabs.iter()
                     .map(|t| SettingTab {
                         name: t["name"].as_str().unwrap_or("").to_owned(),
+                        description: t["description"].as_str().unwrap_or("").to_owned(),
                         fields: t["fields"]
                             .as_array()
                             .map(|f| {
                                 f.iter()
                                     .map(|f| SettingField {
                                         title: f["title"].as_str().unwrap_or("").to_owned(),
+                                        description: f["description"].as_str().unwrap_or("").to_owned(),
+                                        unit: f["unit"].as_str().unwrap_or("").to_owned(),
                                         qsid: f["qsid"].as_u64().unwrap_or(0) as u16,
                                         boolean: f["type"] == "boolean",
                                         width: f["width"].as_u64().unwrap_or(1) as usize,

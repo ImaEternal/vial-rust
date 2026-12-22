@@ -14,6 +14,8 @@ use winreg::enums::HKEY_CURRENT_USER;
 static PAYLOAD: &[u8] = include_bytes!(env!("VIAL_PAYLOAD_PATH"));
 #[path = "../../vial-app/src/icon.rs"]
 mod icon;
+#[path = "../../vial-app/src/windows_compat.rs"]
+mod windows_compat;
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_LICENSES.txt");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Vial";
@@ -191,7 +193,7 @@ struct Setup {
     done_at: f32,
 }
 
-const ICONS: &str = "Segoe Fluent Icons";
+const ICONS: &str = "Segoe MDL2 Assets";
 
 fn ease_out(x: f32) -> f32 {
     1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
@@ -461,7 +463,7 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(W), px(H)), cx))),
             window_min_size: Some(size(px(W), px(H))),
             is_resizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: if windows_compat::glass_supported() && std::env::var_os("VIAL_NO_GLASS").is_none() { WindowBackgroundAppearance::Transparent } else { WindowBackgroundAppearance::Opaque },
             titlebar: Some(TitlebarOptions { title: Some("Vial Setup".into()), appears_transparent: true, ..Default::default() }),
             ..Default::default()
         };
@@ -486,7 +488,7 @@ fn main() {
                                     })
             })
             .expect("open window");
-        let glass = std::env::var_os("VIAL_NO_GLASS").is_none();
+        let glass = windows_compat::glass_supported() && std::env::var_os("VIAL_NO_GLASS").is_none();
         cx.spawn(async move |cx| {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             if glass {

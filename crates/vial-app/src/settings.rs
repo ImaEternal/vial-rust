@@ -67,6 +67,10 @@ pub struct Settings {
 
     pub show_hex: bool,
 
+    pub visual_key_picker: bool,
+
+    pub online_definitions: bool,
+
     pub toolbox: bool,
 
     pub keypeek: bool,
@@ -86,7 +90,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false, tutorial_done: false, show_demo: false }
+        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, visual_key_picker: false, online_definitions: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false, tutorial_done: false, show_demo: false }
     }
 }
 
@@ -123,6 +127,8 @@ impl Settings {
                 "autostart" => s.autostart = v == "true",
                 "tutorial_done" => s.tutorial_done = v == "true",
                 "show_demo" => s.show_demo = v == "true",
+                "online_definitions" => s.online_definitions = v == "true",
+                "visual_key_picker" => s.visual_key_picker = v == "true",
                 _ => {}
             }
         }
@@ -132,7 +138,7 @@ impl Settings {
     fn render(&self) -> String {
         let theme = match self.theme { ThemeMode::Auto => "auto", ThemeMode::Dark => "dark", ThemeMode::Light => "light" };
         let wb = self.win_bounds.map(|b| format!("win_bounds={},{},{},{}\n", b[0], b[1], b[2], b[3])).unwrap_or_default();
-        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\ntutorial_done={}\nshow_demo={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart, self.tutorial_done, self.show_demo)
+        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\ntutorial_done={}\nshow_demo={}\nvisual_key_picker={}\nonline_definitions={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart, self.tutorial_done, self.show_demo, self.visual_key_picker, self.online_definitions)
     }
 
     pub fn save(&self) {
@@ -207,6 +213,11 @@ mod tests {
         let back = Settings::parse(&s.render());
         assert_eq!((back.theme, back.lang, back.auto_update, back.show_hex, back.toolbox, back.keypeek, back.tutorial_done, back.show_demo), (ThemeMode::Light, Lang::Dvorak, false, true, false, true, true, true));
         assert_eq!(back.peek_size, 45);
+        assert!(!Settings::parse("").visual_key_picker);
+        assert!(!Settings::parse("").online_definitions);
+        let visual = Settings { visual_key_picker: true, online_definitions: true, ..Settings::default() };
+        assert!(Settings::parse(&visual.render()).visual_key_picker);
+        assert!(Settings::parse(&visual.render()).online_definitions);
     }
 
     #[test]

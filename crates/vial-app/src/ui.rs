@@ -5,7 +5,7 @@ use gpui_kit::*;
 use crate::theme::Theme;
 
 #[cfg(windows)]
-pub const ICONS: &str = "Segoe Fluent Icons";
+pub const ICONS: &str = "Segoe MDL2 Assets";
 #[cfg(not(windows))]
 pub const ICONS: &str = "DejaVu Sans";
 
@@ -118,7 +118,7 @@ pub fn toggle(t: Theme, label: impl Into<SharedString>, on: bool) -> Div {
         .cursor_pointer()
         .child(
             div()
-                .size(px(20.0))
+                .size(px(20.0)).flex_none()
                 .rounded(px(5.0))
                 .border_1()
                 .border_color(if on { rgba(t.chip_on()) } else { rgba(t.muted()) })
@@ -128,11 +128,11 @@ pub fn toggle(t: Theme, label: impl Into<SharedString>, on: bool) -> Div {
                 .justify_center()
                 .when(on, |d| d.child(icon(ic::CHECK, 13.0, rgba(t.on_ink())))),
         )
-        .child(div().text_sm().text_color(rgba(t.text())).child(label.into()))
+        .child(div().flex_1().min_w_0().text_sm().text_color(rgba(t.text())).child(label.into()))
 }
 
 pub fn panel(t: Theme) -> Div {
-    div().rounded_xl().bg(rgba(t.panel())).border_1().border_color(rgba(t.border())).p_3()
+    div().min_w(px(0.0)).min_h(px(0.0)).rounded_xl().bg(rgba(t.panel())).border_1().border_color(rgba(t.border())).p_3()
 }
 
 pub fn caption(t: Theme, text: impl Into<SharedString>) -> Div {

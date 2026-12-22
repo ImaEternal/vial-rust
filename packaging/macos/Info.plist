@@ -9,9 +9,9 @@
   <key>CFBundleIdentifier</key>
   <string>io.github.ImaEternal.Vial</string>
   <key>CFBundleVersion</key>
-  <string>0.2.10</string>
+  <string>0.2.13</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.10</string>
+  <string>0.2.13</string>
   <key>CFBundleExecutable</key>
   <string>vial-app</string>
   <key>CFBundleIconFile</key>

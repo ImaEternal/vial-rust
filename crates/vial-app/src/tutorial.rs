@@ -2,7 +2,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::ui::{chip, ic, icon, tap};
-use crate::{Page, VialApp, PICKER, SIDEBAR, TITLEBAR};
+use crate::{Page, VialApp, TITLEBAR};
+use crate::layout::Layout;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -48,8 +49,21 @@ pub const STEPS: &[TourStep] = &[
         body: "While the tutorial runs, only the Demo keyboard is shown. Normally, any Vial, VIA, Keychron, or GMMK3 board you plug in appears here automatically.",
         tips: &[
             "Hotplug detects newly connected boards without restarting.",
-            "VIA boards prompt for a layout JSON if needed.",
+            "VIA boards use saved definitions and the bundled catalogue before asking for setup.",
             "Toggle Show Demo keyboard in Preferences to keep it visible.",
+        ],
+        page: Some(Page::Keymap),
+        target: Target::SidebarDevices,
+        action: DemoAction::None,
+    },
+    TourStep {
+        title: "VIA definitions and offline recovery",
+        body: "Vial firmware supplies its own layout. Standard VIA firmware usually does not, so the app checks saved definitions and its bundled catalogue. If several match, choose the one for your exact keyboard and firmware.",
+        tips: &[
+            "Search latest catalogue downloads official VIA definitions. Automatic lookup is optional in Preferences.",
+            "Recover offline reads assigned keys on layer 0 without changing them. Choose a grid or ANSI starting layout, then adjust key positions and widths.",
+            "Review the layout before saving. Export the recovered definition to keep a backup.",
+            "Recovery cannot infer the case shape, disabled base-layer keys, or custom lighting controls. An original definition is needed for full support.",
         ],
         page: Some(Page::Keymap),
         target: Target::SidebarDevices,
@@ -98,6 +112,7 @@ pub const STEPS: &[TourStep] = &[
             "Press Ctrl+F to jump straight to the key search box.",
             "Any key lets you type raw hex codes or QMK expressions.",
             "Mod-Tap / Layer-Tap wrappers combine modifiers with keys.",
+            "Preferences > Key picker > Keyboard layout shows Basic keys in their physical positions.",
         ],
         page: Some(Page::Keymap),
         target: Target::Picker,
@@ -178,8 +193,10 @@ pub const STEPS: &[TourStep] = &[
         title: "QMK Settings & Hardware",
         body: "Tune tapping term, combos, mouse keys, Auto Shift, and more. Supported Keychron boards also show polling rate, NKRO, debounce, wireless sleep, and Hall-effect controls in the Device tab.",
         tips: &[
-            "Switch category tabs to see every firmware option your board supports.",
-            "Changes apply right away when you toggle or adjust values.",
+            "Each setting explains what it changes. Numeric controls show the unit, allowed range, and exact adjustment size.",
+            "Tap and hold sets how dual-role keys behave. Key behavior includes swaps and NKRO (simultaneous key presses).",
+            "Changes save immediately. Reset QMK settings asks before resetting all groups; it keeps key assignments.",
+            "Unsupported settings stay hidden. Device controls vary by model and firmware.",
         ],
         page: Some(Page::Settings),
         target: Target::Body,
@@ -233,29 +250,29 @@ pub const STEPS: &[TourStep] = &[
 ];
 
 fn highlight_rect(target: Target, vw: f32, vh: f32, picker_on: bool, dev_count: usize, nav_count: usize) -> Option<(f32, f32, f32, f32)> {
-    let (cx0, cw) = (SIDEBAR + 16.0, (vw - SIDEBAR - 32.0).max(180.0));
-    let body_top = TITLEBAR + 72.0;
-    let body_bottom = (vh - 12.0 - if picker_on { PICKER } else { 0.0 }).max(body_top + 60.0);
+    let layout = Layout::new(vw, vh, picker_on);
+    let (cx0, cw) = (layout.x, layout.width);
+    let (body_top, body_bottom) = (layout.top, layout.bottom);
     match target {
         Target::None => None,
         Target::SidebarDevices => {
             let h = 24.0 + dev_count.max(1) as f32 * 36.0;
-            Some((12.0, TITLEBAR + 14.0, SIDEBAR - 24.0, h.min(vh - TITLEBAR - 40.0)))
+            Some((12.0, TITLEBAR + 14.0, layout.sidebar - 24.0, h.min(vh - TITLEBAR - 40.0)))
         }
         Target::SidebarNav => {
             let dev_h = 24.0 + dev_count.max(1) as f32 * 36.0;
             let y = TITLEBAR + 14.0 + dev_h + 12.0;
             let h = 24.0 + nav_count.max(1) as f32 * 32.0;
-            Some((12.0, y, SIDEBAR - 24.0, h.min((vh - y - 196.0).max(120.0))))
+            Some((12.0, y, layout.sidebar - 24.0, h.min((vh - y - 196.0).max(120.0))))
         }
         Target::SidebarFiles => {
             let h = 192.0;
             let y = (vh - h - 12.0).max(TITLEBAR + 14.0);
-            Some((12.0, y, SIDEBAR - 24.0, h.min(vh - y - 8.0)))
+            Some((12.0, y, layout.sidebar - 24.0, h.min(vh - y - 8.0)))
         }
         Target::Body => Some((cx0 - 4.0, body_top - 4.0, cw + 8.0, (body_bottom - body_top + 8.0).max(80.0))),
         Target::Picker => {
-            let y = (vh - PICKER).max(TITLEBAR + 80.0);
+            let y = (vh - layout.picker).max(TITLEBAR + 80.0);
             Some((cx0 - 4.0, y - 4.0, cw + 8.0, (vh - y - 8.0).max(80.0)))
         }
     }
@@ -341,14 +358,15 @@ impl VialApp {
         let step = STEPS.get(idx)?;
         let total = STEPS.len();
         let t = self.theme;
-        let picker_on = self.page.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, crate::Slot::Macro(..)));
+        let picker_on = self.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, crate::Slot::Macro(..)));
+        let layout = Layout::new(vw, vh, picker_on);
         let dev_count = 1;
         let nav_count = Page::ALL.len() - usize::from(!self.settings.toolbox);
         let is_popup_step = step.action == DemoAction::MacroPopup;
         let rect = if is_popup_step {
             None
         } else if step.action == DemoAction::SwapKey {
-            let (cx0, cw) = (SIDEBAR + 16.0, (vw - SIDEBAR - 32.0).max(180.0));
+            let (cx0, cw) = (layout.x, layout.width);
             let body_top = TITLEBAR + 72.0;
             Some((cx0 - 4.0, body_top - 4.0, cw + 8.0, (vh - body_top - 8.0).max(160.0)))
         } else {
@@ -366,7 +384,7 @@ impl VialApp {
             Target::None => ((vw - card_w) / 2.0, (vh - card_h) / 2.0),
             Target::SidebarDevices | Target::SidebarNav | Target::SidebarFiles => {
                 let y = rect.map(|r| r.1).unwrap_or(TITLEBAR + 24.0);
-                (SIDEBAR + 18.0, y)
+                (layout.sidebar + 18.0, y)
             }
             Target::Picker => (vw - card_w - 20.0, TITLEBAR + 76.0),
             Target::Body => (vw - card_w - 24.0, vh - card_h - 24.0),
@@ -406,15 +424,16 @@ impl VialApp {
         let is_first = idx == 0;
         let is_last = idx + 1 >= total;
 
-        let mut tips = div().flex().flex_col().gap_1();
+        let mut tips = div().flex_none().flex().flex_col().gap_2();
         for tip in step.tips {
             tips = tips.child(
                 div()
                     .flex()
                     .items_start()
+                    .flex_none()
                     .gap_2()
                     .child(div().text_xs().text_color(accent).child("•"))
-                    .child(div().flex_1().text_xs().text_color(rgba(t.muted())).child(*tip)),
+                    .child(div().flex_1().min_w_0().text_xs().text_color(rgba(t.muted())).child(*tip)),
             );
         }
 
@@ -446,13 +465,13 @@ impl VialApp {
             .child(
                 div()
                     .id("tutorial-body")
-                    .flex_1()
+                    .flex_1().min_h(px(0.0))
                     .flex()
                     .flex_col()
                     .gap_2()
                     .overflow_y_scroll()
                     .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(step.title))
-                    .child(div().text_xs().text_color(rgba(t.text())).child(step.body))
+                    .child(div().flex_none().text_xs().text_color(rgba(t.text())).child(step.body))
                     .child(tips),
             )
             .child(

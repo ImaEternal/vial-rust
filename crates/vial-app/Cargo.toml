@@ -15,6 +15,7 @@ rfd = "0.15"
 dirs = "5"
 ureq = "2"
 serde_json.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
 vial-toolbox = { path = "../vial-toolbox" }
 
 [target.'cfg(windows)'.dependencies]

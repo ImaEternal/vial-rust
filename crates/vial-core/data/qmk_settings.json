@@ -1,91 +1,474 @@
 {
-    "tabs": [
+  "tabs": [
+    {
+      "name": "Key behavior",
+      "fields": [
         {
-            "name": "Magic",
-            "fields": [
-                { "type": "boolean", "title": "Swap Caps Lock and Left Control", "qsid": 21, "width": 4, "bit": 0 },
-                { "type": "boolean", "title": "Treat Caps Lock as Control", "qsid": 21, "width": 4, "bit": 1 },
-                { "type": "boolean", "title": "Swap Left Alt and GUI", "qsid": 21, "width": 4, "bit": 2 },
-                { "type": "boolean", "title": "Swap Right Alt and GUI", "qsid": 21, "width": 4, "bit": 3 },
-                { "type": "boolean", "title": "Disable the GUI keys", "qsid": 21, "width": 4, "bit": 4 },
-                { "type": "boolean", "title": "Swap ` and Escape", "qsid": 21, "width": 4, "bit": 5 },
-                { "type": "boolean", "title": "Swap \\ and Backspace", "qsid": 21, "width": 4, "bit": 6 },
-                { "type": "boolean", "title": "Enable N-key rollover", "qsid": 21, "width": 4, "bit": 7 },
-                { "type": "boolean", "title": "Swap Left Control and GUI", "qsid": 21, "width": 4, "bit": 8 },
-                { "type": "boolean", "title": "Swap Right Control and GUI", "qsid": 21, "width": 4, "bit": 9 }
-            ]
+          "type": "boolean",
+          "title": "Swap Caps Lock and Left Control",
+          "qsid": 21,
+          "width": 4,
+          "bit": 0,
+          "description": "Exchange the behavior of Caps Lock and Left Control.",
+          "unit": ""
         },
         {
-            "name": "Grave Escape",
-            "fields": [
-                { "type": "boolean", "title": "Always send Escape if Alt is pressed", "qsid": 1, "bit": 0 },
-                { "type": "boolean", "title": "Always send Escape if Control is pressed", "qsid": 1, "bit": 1 },
-                { "type": "boolean", "title": "Always send Escape if GUI is pressed", "qsid": 1, "bit": 2 },
-                { "type": "boolean", "title": "Always send Escape if Shift is pressed", "qsid": 1, "bit": 3 }
-            ]
+          "type": "boolean",
+          "title": "Treat Caps Lock as Control",
+          "qsid": 21,
+          "width": 4,
+          "bit": 1,
+          "description": "Make Caps Lock behave as Control without changing the Control key.",
+          "unit": ""
         },
         {
-            "name": "Tap-Hold",
-            "fields": [
-                { "type": "integer", "title": "Tapping Term", "qsid": 7, "min": 0, "max": 10000, "width": 2 },
-
-                { "type": "boolean", "title": "Permissive Hold", "qsid": 8, "bit": 0 },
-                { "type": "boolean", "title": "Ignore Mod Tap Interrupt", "qsid": 8, "bit": 1 },
-                { "type": "boolean", "title": "Tapping Force Hold", "qsid": 8, "bit": 2 },
-                { "type": "boolean", "title": "Retro Tapping", "qsid": 8, "bit": 3 },
-
-                { "type": "boolean", "title": "Permissive Hold", "qsid": 22 },
-                { "type": "boolean", "title": "Hold On Other Key Press", "qsid": 23 },
-                { "type": "boolean", "title": "Retro Tapping", "qsid": 24 },
-                { "type": "integer", "title": "Quick Tap Term", "qsid": 25, "min": 0, "max": 10000, "width": 2 },
-
-                { "type": "integer", "title": "Tap Code Delay", "qsid": 18, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Tap Hold Caps Delay", "qsid": 19, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Tapping Toggle", "qsid": 20, "min": 0, "max": 100, "width": 1 },
-
-                { "type": "boolean", "title": "Chordal Hold", "qsid": 26 },
-                { "type": "integer", "title": "Flow Tap", "qsid": 27, "min": 0, "max": 10000, "width": 2 }
-            ]
+          "type": "boolean",
+          "title": "Swap Left Alt and Windows / Command",
+          "qsid": 21,
+          "width": 4,
+          "bit": 2,
+          "description": "Exchange the left Alt and Windows / Command keys.",
+          "unit": ""
         },
         {
-            "name": "Auto Shift",
-            "fields": [
-                { "type": "boolean", "title": "Enable", "qsid": 3, "bit": 0 },
-                { "type": "boolean", "title": "Enable for modifiers", "qsid": 3, "bit": 1 },
-                { "type": "integer", "title": "Timeout", "qsid": 4, "min": 0, "max": 1000, "width": 2 },
-                { "type": "boolean", "title": "Do not Auto Shift special keys", "qsid": 3, "bit": 2 },
-                { "type": "boolean", "title": "Do not Auto Shift numeric keys", "qsid": 3, "bit": 3 },
-                { "type": "boolean", "title": "Do not Auto Shift alpha characters", "qsid": 3, "bit": 4 },
-                { "type": "boolean", "title": "Enable keyrepeat", "qsid": 3, "bit": 5 },
-                { "type": "boolean", "title": "Disable keyrepeat when timeout is exceeded", "qsid": 3, "bit": 6 }
-            ]
+          "type": "boolean",
+          "title": "Swap Right Alt and Windows / Command",
+          "qsid": 21,
+          "width": 4,
+          "bit": 3,
+          "description": "Exchange the right Alt and Windows / Command keys.",
+          "unit": ""
         },
         {
-            "name": "Combo",
-            "fields": [
-                { "type": "integer", "title": "Time out period for combos", "qsid": 2, "min": 0, "max": 10000, "width": 2 }
-            ]
+          "type": "boolean",
+          "title": "Disable the Windows / Command keys",
+          "qsid": 21,
+          "width": 4,
+          "bit": 4,
+          "description": "Prevent Windows / Command shortcuts from this keyboard.",
+          "unit": ""
         },
         {
-            "name": "One Shot Keys",
-            "fields": [
-                { "type": "integer", "title": "Tapping this number of times holds the key until tapped once again", "qsid": 5, "min": 0, "max": 50, "width": 1 },
-                { "type": "integer", "title": "Time (in ms) before the one shot key is released", "qsid": 6, "min": 0, "max": 60000, "width": 2 }
-            ]
+          "type": "boolean",
+          "title": "Swap ` and Escape",
+          "qsid": 21,
+          "width": 4,
+          "bit": 5,
+          "description": "Exchange grave / tilde and Escape.",
+          "unit": ""
         },
         {
-            "name": "Mouse keys",
-            "fields": [
-                { "type": "integer", "title": "Delay between pressing a movement key and cursor movement", "qsid": 9, "min": 0, "max": 10000, "width": 2 },
-                { "type": "integer", "title": "Time between cursor movements in milliseconds", "qsid": 10, "min": 0, "max": 10000, "width": 2 },
-                { "type": "integer", "title": "Step size", "qsid": 11, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Maximum cursor speed at which acceleration stops", "qsid": 12, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Time until maximum cursor speed is reached", "qsid": 13, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Delay between pressing a wheel key and wheel movement", "qsid": 14, "min": 0, "max": 10000, "width": 2 },
-                { "type": "integer", "title": "Time between wheel movements", "qsid": 15, "min": 0, "max": 10000, "width": 2 },
-                { "type": "integer", "title": "Maximum number of scroll steps per scroll action", "qsid": 16, "min": 0, "max": 1000, "width": 2 },
-                { "type": "integer", "title": "Time until maximum scroll speed is reached", "qsid": 17, "min": 0, "max": 1000, "width": 2 }
-            ]
+          "type": "boolean",
+          "title": "Swap \\ and Backspace",
+          "qsid": 21,
+          "width": 4,
+          "bit": 6,
+          "description": "Exchange backslash and Backspace.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Recognize all held keys (NKRO)",
+          "qsid": 21,
+          "width": 4,
+          "bit": 7,
+          "description": "Report more than six simultaneous ordinary key presses. Some hosts or BIOS screens require this off.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Swap Left Control and Windows / Command",
+          "qsid": 21,
+          "width": 4,
+          "bit": 8,
+          "description": "Exchange the left Control and Windows / Command keys.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Swap Right Control and Windows / Command",
+          "qsid": 21,
+          "width": 4,
+          "bit": 9,
+          "description": "Exchange the right Control and Windows / Command keys.",
+          "unit": ""
         }
-    ]
+      ],
+      "description": "Keyboard-wide swaps and rollover. GUI means the Windows key on Windows and Command on macOS."
+    },
+    {
+      "name": "Escape / grave",
+      "fields": [
+        {
+          "type": "boolean",
+          "title": "Keep Escape with Alt",
+          "qsid": 1,
+          "bit": 0,
+          "description": "The Grave Escape key sends Escape instead of grave or tilde while Alt is held.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Keep Escape with Control",
+          "qsid": 1,
+          "bit": 1,
+          "description": "The Grave Escape key sends Escape instead of grave or tilde while Control is held.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Keep Escape with Windows / Command",
+          "qsid": 1,
+          "bit": 2,
+          "description": "The Grave Escape key sends Escape instead of grave or tilde while Windows / Command is held.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Keep Escape with Shift",
+          "qsid": 1,
+          "bit": 3,
+          "description": "The Grave Escape key sends Escape instead of grave or tilde while Shift is held.",
+          "unit": ""
+        }
+      ],
+      "description": "Applies to the QMK Grave Escape key: Escape when tapped, grave or tilde with modifiers."
+    },
+    {
+      "name": "Tap and hold",
+      "fields": [
+        {
+          "type": "integer",
+          "title": "Tap-or-hold timeout",
+          "qsid": 7,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Release before this time for a tap; hold longer for the modifier or layer.",
+          "unit": "ms"
+        },
+        {
+          "type": "boolean",
+          "title": "Hold after another key is tapped",
+          "qsid": 8,
+          "bit": 0,
+          "description": "Treat the dual-role key as held when another key is pressed and released while you hold it.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Ignore interrupted modifier taps",
+          "qsid": 8,
+          "bit": 1,
+          "description": "On older firmware, pressing another key does not immediately turn a Mod-Tap into a held modifier.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Favor hold after a repeated tap",
+          "qsid": 8,
+          "bit": 2,
+          "description": "On older firmware, a tap followed by a hold chooses the hold action instead of repeating the tap.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Tap after holding alone",
+          "qsid": 8,
+          "bit": 3,
+          "description": "Send the tap action when you release a long hold without using another key.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Hold after another key is tapped",
+          "qsid": 22,
+          "description": "Treat the dual-role key as held when another key is pressed and released while you hold it.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Hold when another key is pressed",
+          "qsid": 23,
+          "description": "Choose the hold action as soon as another key goes down. This can affect fast rolling keystrokes.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Tap after holding alone",
+          "qsid": 24,
+          "description": "Send the tap action when you release a long hold without using another key.",
+          "unit": ""
+        },
+        {
+          "type": "integer",
+          "title": "Quick repeat window",
+          "qsid": 25,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Tap, then hold the same key within this time to repeat its tap action. Set to 0 to favor holding.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Generated tap duration",
+          "qsid": 18,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Delay between the press and release of a tap generated by the firmware.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Caps Lock tap duration",
+          "qsid": 19,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Delay for a generated Caps Lock tap, useful for hosts that miss very short taps.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Layer-toggle tap count",
+          "qsid": 20,
+          "min": 0,
+          "max": 100,
+          "width": 1,
+          "description": "Number of taps on a TT layer key needed to keep its layer on.",
+          "unit": "taps"
+        },
+        {
+          "type": "boolean",
+          "title": "Use opposite hands for hold",
+          "qsid": 26,
+          "description": "Favor taps for same-hand key combinations and holds for opposite hands. Requires hand information in firmware.",
+          "unit": ""
+        },
+        {
+          "type": "integer",
+          "title": "Fast typing tap window",
+          "qsid": 27,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Favor the tap action during a typing sequence within this interval. Set to 0 to disable.",
+          "unit": "ms"
+        }
+      ],
+      "description": "Tune keys that type one key when tapped and act as a modifier or layer when held."
+    },
+    {
+      "name": "Auto Shift",
+      "fields": [
+        {
+          "type": "boolean",
+          "title": "Enable Auto Shift",
+          "qsid": 3,
+          "bit": 0,
+          "description": "Hold supported keys to type their shifted characters.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Allow Auto Shift with modifiers",
+          "qsid": 3,
+          "bit": 1,
+          "description": "Allow automatic shifting even while another modifier is held.",
+          "unit": ""
+        },
+        {
+          "type": "integer",
+          "title": "Shift after holding",
+          "qsid": 4,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Hold a key for this long to send its shifted character.",
+          "unit": "ms"
+        },
+        {
+          "type": "boolean",
+          "title": "Exclude punctuation",
+          "qsid": 3,
+          "bit": 2,
+          "description": "Leave punctuation and special keys out of Auto Shift.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Exclude numbers",
+          "qsid": 3,
+          "bit": 3,
+          "description": "Leave number keys out of Auto Shift.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Exclude letters",
+          "qsid": 3,
+          "bit": 4,
+          "description": "Leave alphabet keys out of Auto Shift.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Allow repeated keys",
+          "qsid": 3,
+          "bit": 5,
+          "description": "Allow Auto Shift keys to repeat when held, according to firmware behavior.",
+          "unit": ""
+        },
+        {
+          "type": "boolean",
+          "title": "Require a repeat tap",
+          "qsid": 3,
+          "bit": 6,
+          "description": "Prevent a single long hold from starting repeat; use the firmware's tap-then-hold repeat behavior.",
+          "unit": ""
+        }
+      ],
+      "description": "Hold a supported key to type its shifted character, such as A instead of a."
+    },
+    {
+      "name": "Combos",
+      "fields": [
+        {
+          "type": "integer",
+          "title": "Combo press window",
+          "qsid": 2,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Press all keys of a combo within this interval. Larger values are more forgiving.",
+          "unit": "ms"
+        }
+      ],
+      "description": "Tune how close together keys must be pressed to trigger a combo."
+    },
+    {
+      "name": "One-shot keys",
+      "fields": [
+        {
+          "type": "integer",
+          "title": "Tap count to lock",
+          "qsid": 5,
+          "min": 0,
+          "max": 50,
+          "width": 1,
+          "description": "Tap a one-shot key this many times to lock it until tapped again. Set to 0 to disable locking.",
+          "unit": "taps"
+        },
+        {
+          "type": "integer",
+          "title": "Unused one-shot timeout",
+          "qsid": 6,
+          "min": 0,
+          "max": 60000,
+          "width": 2,
+          "description": "Release an unused one-shot modifier or layer after this time. Set to 0 for no timeout.",
+          "unit": "ms"
+        }
+      ],
+      "description": "A one-shot modifier or layer stays active for the next key without being held."
+    },
+    {
+      "name": "Mouse keys",
+      "fields": [
+        {
+          "type": "integer",
+          "title": "Pointer start delay",
+          "qsid": 9,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Wait this long before moving the pointer after a movement key is pressed.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Pointer update interval",
+          "qsid": 10,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Time between pointer movements. Smaller values produce more frequent movement.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Pointer step size",
+          "qsid": 11,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Base distance for pointer movement; acceleration can increase it.",
+          "unit": "units"
+        },
+        {
+          "type": "integer",
+          "title": "Pointer speed limit",
+          "qsid": 12,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Multiplier used by the firmware to cap pointer acceleration.",
+          "unit": "multiplier"
+        },
+        {
+          "type": "integer",
+          "title": "Pointer acceleration duration",
+          "qsid": 13,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Number of movement updates before reaching maximum speed. Set to 0 for immediate full speed.",
+          "unit": "updates"
+        },
+        {
+          "type": "integer",
+          "title": "Scroll start delay",
+          "qsid": 14,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Wait this long before scrolling after a wheel key is pressed.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Scroll update interval",
+          "qsid": 15,
+          "min": 0,
+          "max": 10000,
+          "width": 2,
+          "description": "Time between scroll actions. Smaller values scroll more frequently.",
+          "unit": "ms"
+        },
+        {
+          "type": "integer",
+          "title": "Scroll speed limit",
+          "qsid": 16,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Maximum scroll steps in one action after acceleration.",
+          "unit": "steps"
+        },
+        {
+          "type": "integer",
+          "title": "Scroll acceleration duration",
+          "qsid": 17,
+          "min": 0,
+          "max": 1000,
+          "width": 2,
+          "description": "Number of scroll updates before reaching maximum speed. Set to 0 for immediate full speed.",
+          "unit": "updates"
+        }
+      ],
+      "description": "Tune keyboard keys that move the pointer or scroll. These do not change a physical mouse."
+    }
+  ]
 }

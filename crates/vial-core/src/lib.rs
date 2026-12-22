@@ -2,6 +2,8 @@
 use std::{collections::HashMap, time::Duration};
 
 pub mod keycodes;
+pub mod catalog;
+pub mod recovery;
 pub mod keychron;
 mod keycodes_gen;
 pub mod kle;
@@ -314,8 +316,9 @@ impl Keyboard {
 
     fn finish(mut kb: Self) -> Result<Self> {
         kb.layers = kb.send(&[CMD_VIA_GET_LAYER_COUNT])?[1] as usize;
+        if !(1..=32).contains(&kb.layers) { return Err(Error::Definition("Invalid layer count".into())); }
         kb.reload_keymap()?;
-        kb.load_extras();
+        if kb.definition["vialRecovery"]["directKeycodes"] != true { kb.load_extras(); }
         Ok(kb)
     }
 
@@ -377,6 +380,18 @@ impl Keyboard {
     }
 
     fn reload_keymap(&mut self) -> Result<()> {
+        if self.definition["vialRecovery"]["directKeycodes"] == true {
+            self.snap.keymap = vec![vec![0; self.rows * self.cols]; self.layers];
+            let positions: Vec<_> = self.keys.iter().filter_map(|k| match k.target { Target::Matrix(r, c) => Some((r, c)), _ => None }).collect();
+            for l in 0..self.layers {
+                for &(r, c) in &positions {
+                    let response = self.send(&[4, l as u8, r as u8, c as u8])?;
+                    if response[..4] != [4, l as u8, r as u8, c as u8] { return Err(Error::NoResponse); }
+                    self.snap.keymap[l][r * self.cols + c] = be16(&response[4..6]);
+                }
+            }
+            return Ok(());
+        }
         let size = self.layers * self.rows * self.cols * 2;
         let mut buf = Vec::with_capacity(size);
         for off in (0..size).step_by(BUFFER_FETCH_CHUNK) {
@@ -580,6 +595,32 @@ mod tests {
         assert_eq!(get("lighting"), Some(Support::Ready));
         assert_eq!(get("dynamic entries"), Some(Support::Absent));
         assert!(kb.ex.macros.is_empty());
+    }
+
+    #[test]
+    fn recovered_keymap_reads_each_layer_without_guessing_matrix_stride() {
+        struct Direct;
+        impl Transport for Direct {
+            fn exchange(&mut self, m: &[u8]) -> Result<[u8; MSG_LEN]> {
+                let mut r = [0; MSG_LEN];
+                r[..m.len()].copy_from_slice(m);
+                match m[0] {
+                    1 => r[2] = 12,
+                    0x11 => r[1] = 3,
+                    4 => {
+                        assert_eq!(&m[2..4], &[2, 7]);
+                        r[4..6].copy_from_slice(&(0x104u16 + u16::from(m[1])).to_be_bytes());
+                    }
+                    _ => panic!("recovery should read individual keys only: {m:?}"),
+                }
+                Ok(r)
+            }
+        }
+        let definition = serde_json::json!({"name":"Recovered", "matrix":{"rows":3,"cols":8}, "layouts":{"keymap":[["2,7"]]}, "vialRecovery":{"directKeycodes":true}});
+        let kb = Keyboard::load_profile(Direct, definition).unwrap();
+        assert_eq!(kb.layers, 3);
+        for l in 0..3 { assert_eq!(kb.keycode(l, &kb.keys[0]), 0x104 + l as u16); }
+        assert!(kb.ex.settings.is_empty());
     }
 
     #[test]

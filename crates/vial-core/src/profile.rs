@@ -26,6 +26,12 @@ impl Profile {
         if !definition["matrix"]["rows"].is_u64() || !definition["matrix"]["cols"].is_u64() || !definition["layouts"]["keymap"].is_array() {
             return Err("matrix or layouts.keymap missing".into());
         }
+        let rows = definition["matrix"]["rows"].as_u64().unwrap();
+        let cols = definition["matrix"]["cols"].as_u64().unwrap();
+        if rows == 0 || cols == 0 || rows > 64 || cols > 64 || rows * cols > 4096 {
+            return Err("Matrix dimensions must be between 1 and 64".into());
+        }
+        crate::kle::parse(&definition["layouts"]["keymap"], rows as usize, cols as usize)?;
         Ok(Self { vendor_id, product_id, definition })
     }
 }

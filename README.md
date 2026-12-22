@@ -56,7 +56,7 @@ Download the latest build for your system:
 
 ### Windows
 
-Double-click `Vial-Installer.exe`. It installs per user without asking for administrator rights. If Windows SmartScreen warns about an unsigned binary, choose **More info → Run anyway**.
+Double-click `Vial-Installer.exe`. It installs per user without asking for administrator rights. Windows 10 and 11 use built-in icon fonts, and the app and installer include the C runtime. Windows 10 uses an opaque background; desktop glass is available on Windows 11 when supported. If Windows SmartScreen warns about an unsigned binary, choose **More info → Run anyway**.
 
 ### macOS
 
@@ -80,6 +80,8 @@ The installer prints one `sudo` command to install `50-vial.rules` so Vial can a
 ## Features
 
 ### Keymap, 3D Layers & Shortcuts
+
+Resize or maximize the window to fit your screen. The keyboard, controls, and tutorial adjust with it. In **Preferences → Key picker**, choose **Keyboard layout** for a visual keyboard or **Alphabetical** for the original list.
 
 View your keyboard flat in 2D or as a stacked 3D layer view. Hover a layer button to preview it, or click a key to zoom in and engrave its new legend.
 
@@ -125,7 +127,8 @@ Enable **KeyPeek overlay** in **Preferences** to float a click-through mini-keyb
 
 ### VIA, Keychron, XAP & macOS Apple Fn
 
-- **VIA & built-in profiles**: non-Vial `0xFF60:0x61` keyboards appear in the sidebar, support VIA v3 protocols, include 280+ built-in Keychron and GMMK3 profiles, and prompt once for a `.json` definition if a board isn't recognized yet.
+- **VIA definitions**: non-Vial `0xFF60:0x61` keyboards appear in the sidebar. The app checks saved definitions, built-in Keychron and GMMK3 profiles, and a bundled catalogue of 2,104 official VIA definitions, including older boards. If several layouts share USB IDs, choose the correct one. Optional online lookup downloads the latest official catalogue; successful definitions are saved locally for offline use.
+- **Offline recovery**: if no definition exists, use **Recover offline** to read assigned keys on layer 0 without changing the board. Start with a matrix grid or suggested ANSI layout, adjust positions and widths, then review, save, and export the definition. Recovery scans up to 32 rows by 32 columns and reads discovered coordinates individually on every layer. It cannot infer physical case geometry, keys disabled on layer 0, encoders, or custom controls. Full support still needs the original definition.
 - **Keychron hardware controls**: supported polling rates, NKRO, debounce, wireless sleep, and Hall-effect profiles live in **Settings → Device**. HE controls include per-key actuation, separate press/release rapid-trigger sensitivity, calibration, and explicit profile saving. **Lighting** reads effect IDs from each board's VIA definition and supports per-key HSV colours and saving when the firmware exposes Keychron RGB.
 - **Compatibility**: controls follow firmware capabilities, including the older HE command set. The bundled Keychron definitions cover 279 USB VID/PID pairs. Configure over the board's available raw-HID interface, normally USB; Bluetooth and receiver configuration are not verified. Version 4 HE profiles support DKS, SOCD, toggle keys and controller mappings with editable response curves. Legacy proprietary boards without a supported raw-HID protocol remain unsupported. Battery values are not shown without a verified telemetry source.
 - **Split battery & CLI export**: reads split keyboard left/right battery percentages when supported, and supports headless `--export-layout <file>` CLI exports.
@@ -135,7 +138,7 @@ Enable **KeyPeek overlay** in **Preferences** to float a click-through mini-keyb
 ### Macros, Lighting & Advanced
 
 - **Macros**: text, tap/hold/up/delay steps, per-macro edit icon opening a JSON editor modal (**Copy** / **Replace with clipboard**, compatible with `vial-gui`), and live key recording (holding 200ms+ records `Down` + `Delay` + `Up`).
-- **Dynamic entries & settings**: Tap Dance, Combos, Key Overrides, Alt Repeat, and QMK Settings, with **Copy JSON** / **Paste JSON** for bulk editing.
+- **Dynamic entries & settings**: Tap Dance, Combos, Key Overrides, Alt Repeat, and QMK Settings, with **Copy JSON** / **Paste JSON** for bulk editing. QMK settings include plain-language descriptions, numeric units and ranges, labelled adjustment steps, and confirmation before resetting all settings. The tutorial explains these controls and VIA definition recovery.
 - **Lighting**: VialRGB, underglow, and backlight controls clamped to firmware maximums.
 - **Exports & safety**: `keymap.c` export, transactional `.vil` rollback on write failure, UID mismatch warnings, and configurable idle auto-lock.
 
@@ -176,6 +179,8 @@ VIAL_PAYLOAD=$PWD/target/release/vial-app.exe cargo build -p vial-installer --re
 
 Requires a recent stable Rust toolchain (MSVC build tools on Windows; GTK/HID dev packages in `.github/workflows/release.yml` on Linux; Xcode CLT on macOS).
 
+Refresh the bundled VIA catalogue with `python tools/update-via-catalog.py`. Pass a commit as the first argument to reproduce a specific snapshot; the bundled index records its source revision.
+
 ## Support
 
 If Vial Rust is useful to you, you can support the project at [buymeacoffee.com/imaeternal](https://buymeacoffee.com/imaeternal).
@@ -183,6 +188,7 @@ If Vial Rust is useful to you, you can support the project at [buymeacoffee.com/
 ## Credits
 
 - [vial-kb/vial-gui](https://github.com/vial-kb/vial-gui) for the original Vial application and protocol (GPL-2.0-or-later).
+- [the-via/keyboards](https://github.com/the-via/keyboards) for the bundled VIA definition catalogue (GPL-3.0; license included in `crates/vial-core/data/VIA-LICENSE`).
 - [GPUI](https://gpui.rs) for the GPU UI framework.
 - [KeyPeek](https://github.com/srwi/keypeek) for the live-layer overlay protocol.
 - [QMK Toolbox](https://github.com/qmk/qmk_toolbox) for bootloader IDs and flash commands.

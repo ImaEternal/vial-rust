@@ -61,6 +61,7 @@ pub fn float(hwnd: isize) {
 
 #[cfg(windows)]
 pub fn overlay_glass(hwnd: isize, dark: bool) {
+    if !crate::windows_compat::glass_supported() || std::env::var_os("VIAL_NO_GLASS").is_some() { return; }
     let mut o = rf_glass::GlassOptions::window(dark);
     o.shape = Some([0.0, 0.0, 1.0, 1.0]);
     rf_glass::attach_with(hwnd, o);

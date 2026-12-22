@@ -11,7 +11,7 @@ type Rect = (f32, f32, f32, f32);
 
 
 pub fn shell(r: Rect) -> Div {
-    div().absolute().left(px(r.0)).top(px(r.1)).w(px(r.2)).h(px(r.3.max(80.0))).flex().gap_4()
+    div().absolute().left(px(r.0)).top(px(r.1)).w(px(r.2)).h(px(r.3.max(80.0))).min_w(px(0.0)).min_h(px(0.0)).flex().gap_4()
 }
 
 fn hsv(h: u8, s: u8, v: u8) -> u32 {
@@ -52,7 +52,7 @@ impl VialApp {
 
     fn entry_list(&self, cx: &mut Context<Self>, prefix: &'static str, n: usize, mk: fn(usize) -> Slot) -> Stateful<Div> {
         let t = self.theme;
-        let mut col = div().id(("entries", prefix.len())).w(px(150.0)).h_full().flex().flex_col().gap_1().overflow_y_scroll();
+        let mut col = div().id(("entries", prefix.len())).w(px(120.0)).flex_shrink_0().h_full().flex().flex_col().gap_1().overflow_y_scroll();
         for i in 0..n {
             col = col.child(tap(chip(t, None, format!("{prefix} {i}"), self.entry == i).id((prefix, i)), cx, move |s, _| {
                 s.entry = i;
@@ -152,12 +152,12 @@ impl VialApp {
         shell(r)
             .child(self.entry_list(cx, "Tap dance", v.ex.tap_dance.len(), |i| Slot::Td(i, 0)))
             .child(
-                panel(t)
+                panel(t).id("td-body").overflow_y_scroll()
                     .flex_1()
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Tap dance {i}"))).child(self.json_bar(cx, "tap_dance")))
+                    .child(div().flex().flex_wrap().gap_2().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Tap dance {i}"))).child(self.json_bar(cx, "tap_dance")))
                     .child(self.note("One key, up to four actions: depending on how you tap or hold it. Click a box, then pick a key below. Use TD(n) in the Keymap to put this on a key."))
                     .child(div().flex().flex_wrap().gap_4().child(sl(cx, 0, "Tap once", e.on_tap)).child(sl(cx, 1, "Hold", e.on_hold)).child(sl(cx, 2, "Tap twice", e.on_double_tap)).child(sl(cx, 3, "Tap, then hold", e.on_tap_hold)))
                     .child(
@@ -186,12 +186,12 @@ impl VialApp {
         shell(r)
             .child(self.entry_list(cx, "Combo", v.ex.combos.len(), |i| Slot::Combo(i, 0)))
             .child(
-                panel(t)
+                panel(t).id("combo-body").overflow_y_scroll()
                     .flex_1()
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Combo {i}"))).child(self.json_bar(cx, "combo")))
+                    .child(div().flex().flex_wrap().gap_2().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Combo {i}"))).child(self.json_bar(cx, "combo")))
                     .child(self.note("Press the keys on the left at the same time to send the key on the right. Leave unused boxes empty."))
                     .child(div().flex().flex_wrap().items_end().gap_4().child(inputs).child(icon(ic::CHECK, 18.0, rgba(t.muted()))).child(sl(cx, 4, "Sends".into(), e.output))),
             )
@@ -227,9 +227,9 @@ impl VialApp {
                     .flex_col()
                     .gap_3()
                     .overflow_y_scroll()
-                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Key override {i}"))).child(self.json_bar(cx, "key_override")))
+                    .child(div().flex().flex_wrap().gap_2().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Key override {i}"))).child(self.json_bar(cx, "key_override")))
                     .child(opt(cx, "Turn this override on", ko::ENABLED))
-                    .child(div().flex().gap_4().child(sl(cx, 0, "When this key is pressed", e.trigger)).child(sl(cx, 1, "send this instead", e.replacement)))
+                    .child(div().flex().flex_wrap().gap_4().child(sl(cx, 0, "When this key is pressed", e.trigger)).child(sl(cx, 1, "send this instead", e.replacement)))
                     .child(self.mods_row(cx, "while these modifiers are held", "kotm", e.trigger_mods, move |s, cx, n| s.upd_ko(cx, i, |e| e.trigger_mods = n)))
                     .child(self.mods_row(cx, "but not while these are held", "konm", e.negative_mods, move |s, cx, n| s.upd_ko(cx, i, |e| e.negative_mods = n)))
                     .child(self.mods_row(cx, "and hide these modifiers from the computer", "kosm", e.suppressed_mods, move |s, cx, n| s.upd_ko(cx, i, |e| e.suppressed_mods = n)))
@@ -257,14 +257,14 @@ impl VialApp {
         shell(r)
             .child(self.entry_list(cx, "Alt repeat", v.ex.alt_repeat.len(), |i| Slot::Ar(i, 0)))
             .child(
-                panel(t)
+                panel(t).id("ar-body").overflow_y_scroll()
                     .flex_1()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(div().flex().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Alt repeat {i}"))).child(self.json_bar(cx, "alt_repeat_key")))
+                    .child(div().flex().flex_wrap().gap_2().justify_between().items_center().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("Alt repeat {i}"))).child(self.json_bar(cx, "alt_repeat_key")))
                     .child(opt(cx, "Turn this on", ar::ENABLED))
-                    .child(div().flex().gap_4().child(sl(cx, 0, "After this key", e.keycode)).child(sl(cx, 1, "Alt Repeat sends", e.alt_keycode)))
+                    .child(div().flex().flex_wrap().gap_4().child(sl(cx, 0, "After this key", e.keycode)).child(sl(cx, 1, "Alt Repeat sends", e.alt_keycode)))
                     .child(self.mods_row(cx, "only when these modifiers are held", "arm", e.allowed_mods, move |s, cx, n| s.upd_ar(cx, i, |e| e.allowed_mods = n)))
                     .child(div().flex().flex_col().child(opt(cx, "Use this key when nothing was pressed before", ar::DEFAULT_TO_THIS)).child(opt(cx, "Works both ways (the other key repeats back)", ar::BIDIRECTIONAL)).child(opt(cx, "Ignore left or right of the modifier", ar::IGNORE_HANDEDNESS))),
             )
@@ -342,7 +342,7 @@ impl VialApp {
                             *x = (*x as i32 + d).clamp(0, 60000) as u32;
                         }
                     }));
-                    div().flex().items_center().gap_2().flex_1().child(step("−100", -100, 0)).child(step("−10", -10, 1)).child(div().w(px(90.0)).text_center().text_sm().text_color(rgba(t.text())).child(format!("{ms} ms"))).child(step("+10", 10, 2)).child(step("+100", 100, 3))
+                    div().flex().flex_wrap().items_center().gap_2().flex_1().child(step("−100", -100, 0)).child(step("−10", -10, 1)).child(div().w(px(90.0)).text_center().text_sm().text_color(rgba(t.text())).child(format!("{ms} ms"))).child(step("+10", 10, 2)).child(step("+100", 100, 3))
                 }
             };
             rows = rows.child(
@@ -373,7 +373,7 @@ impl VialApp {
             })
         };
         let locked = !v.ex.unlocked;
-        let mut list = div().id("macro-list").w(px(164.0)).h_full().flex().flex_col().gap_1().overflow_y_scroll();
+        let mut list = div().id("macro-list").w(px(120.0)).flex_shrink_0().h_full().flex().flex_col().gap_1().overflow_y_scroll();
         for i in 0..draft.len() {
             let used_here = !draft[i].is_empty();
             list = list.child(
@@ -482,42 +482,49 @@ impl VialApp {
         let active = self.tab.min((tabs.len() + offset).saturating_sub(1));
         let device_tab = hardware && active == 0;
         let ti = active.saturating_sub(offset);
-        let mut tab_row = div().flex().flex_wrap().gap_2();
+        let mut tab_row = div().flex_none().flex().flex_wrap().gap_2();
         if hardware {
             tab_row = tab_row.child(tap(chip(t, None, "Device", device_tab).id("device-settings"), cx, |s, _| { s.tab = 0; s.slot = Slot::Key; s.kc_edit.name_edit = false; }));
         }
         for (n, tab) in tabs.iter().enumerate() {
             tab_row = tab_row.child(tap(chip(t, None, tab.name.clone(), !device_tab && n == ti).id(("stab", n)), cx, move |s, _| { s.tab = n + offset; s.slot = Slot::Key; s.kc_edit.name_edit = false; }));
         }
-        let mut list = div().id("settings-list").flex_1().flex().flex_col().gap_1().overflow_y_scroll();
+        let mut list = div().flex().flex_col().gap_1();
 
         if device_tab {
             list = list.child(self.keychron_device_controls(cx));
         }
         if let Some(tab) = tabs.get(ti).filter(|_| !device_tab) {
+            list = list.child(div().text_sm().text_color(rgba(t.muted())).mb_3().child(tab.description.clone()));
             for (fi, f) in tab.fields.iter().filter(|f| v.ex.supported_settings.contains(&f.qsid) && !(f.qsid == 21 && f.bit == 7 && v.ex.keychron.as_ref().is_some_and(|k| k.nkro.is_some()))).enumerate() {
                 let cur = v.ex.settings.get(&f.qsid).copied().unwrap_or(0);
                 let q = f.qsid;
                 if f.boolean {
                     let bit = 1u32 << f.bit;
-                    list = list.child(tap(toggle(t, f.title.clone(), cur & bit != 0).id(("sb", fi)), cx, move |s, cx| s.upd_setting(cx, q, cur ^ bit)));
+                    list = list.child(div().flex_none().flex().flex_col().gap_1().py_2().border_b_1().border_color(rgba(t.border()))
+                        .child(tap(toggle(t, f.title.clone(), cur & bit != 0).id(("sb", fi)), cx, move |s, cx| s.upd_setting(cx, q, cur ^ bit)))
+                        .child(div().text_sm().text_color(rgba(t.muted())).child(f.description.clone())));
                 } else {
                     let range = f.max - f.min;
-                    let step: i64 = if range >= 5000 { 100 } else if range >= 500 { 10 } else { 1 };
+                    let step: i64 = 1;
+                    let big_step: i64 = if range >= 5000 { 100 } else { 10 };
                     let (lo, hi) = (f.min, f.max);
                     let set = move |s: &mut VialApp, cx: &mut Context<VialApp>, d: i64| s.upd_setting(cx, q, (i64::from(cur) + d).clamp(lo, hi) as u32);
                     list = list.child(
-                        div()
-                            .flex()
+                        div().flex_none().flex().flex_col().gap_2().py_3().border_b_1().border_color(rgba(t.border()))
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(f.title.clone()))
+                        .child(div().text_sm().text_color(rgba(t.muted())).child(f.description.clone()))
+                        .child(div()
+                            .flex().flex_wrap()
                             .items_center()
                             .gap_2()
                             .py_1()
-                            .child(div().flex_1().text_sm().text_color(rgba(t.text())).child(f.title.clone()))
-                            .child(tap(round_btn(t, "«").id(("si-big", fi)), cx, move |s, cx| set(s, cx, -step * 10)))
-                            .child(tap(round_btn(t, "−").id(("si-", fi)), cx, move |s, cx| set(s, cx, -step)))
-                            .child(div().w(px(70.0)).text_center().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("{cur}")))
-                            .child(tap(round_btn(t, "+").id(("si+", fi)), cx, move |s, cx| set(s, cx, step)))
-                            .child(tap(round_btn(t, "»").id(("si+big", fi)), cx, move |s, cx| set(s, cx, step * 10))),
+                            .child(tap(chip(t, None, format!("−{}", big_step), false).id(("si-big", fi)), cx, move |s, cx| set(s, cx, -big_step)))
+                            .child(tap(chip(t, None, format!("−{step}"), false).id(("si-", fi)), cx, move |s, cx| set(s, cx, -step)))
+                            .child(div().min_w(px(90.0)).text_center().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("{cur} {}", f.unit)))
+                            .child(tap(chip(t, None, format!("+{step}"), false).id(("si+", fi)), cx, move |s, cx| set(s, cx, step)))
+                            .child(tap(chip(t, None, format!("+{}", big_step), false).id(("si+big", fi)), cx, move |s, cx| set(s, cx, big_step)))
+                            .child(div().text_xs().text_color(rgba(t.muted())).child(format!("Range: {}–{} {}", f.min, f.max, f.unit)))),
                     );
                 }
             }
@@ -529,10 +536,21 @@ impl VialApp {
                 .flex_col()
                 .gap_3()
                 .child(tab_row)
-                .child(list)
-                .when(!device_tab, |d| d.child(div().flex().child(tap(chip(t, Some(ic::SYNC), "Reset all to defaults", false).id("sreset"), cx, |s, cx| {
-                    s.write(cx, "Settings reset to the keyboard's defaults.", |kb| kb.reset_settings());
-                })))),
+                .child(div().id(("settings-list", active)).min_h_0().flex_1().overflow_y_scroll().child(list))
+                .when(!device_tab, |d| d
+                    .child(div().flex_none().text_xs().text_color(rgba(t.muted())).child("Changes save to the keyboard immediately. Only settings supported by its firmware appear here."))
+                    .child(if self.settings_reset_confirm {
+                        div().flex_none().flex().flex_col().gap_2()
+                            .child(div().text_sm().text_color(rgba(t.text())).child("Reset every QMK settings group to firmware defaults? Key assignments stay unchanged."))
+                            .child(div().flex().flex_wrap().gap_2()
+                                .child(tap(chip(t, Some(ic::SYNC), "Reset all QMK settings", false).id("sreset-confirm"), cx, |s, cx| {
+                                    s.settings_reset_confirm = false;
+                                    s.write(cx, "QMK settings reset to firmware defaults.", |kb| kb.reset_settings());
+                                }))
+                                .child(tap(chip(t, None, "Cancel", false).id("sreset-cancel"), cx, |s, _| s.settings_reset_confirm = false)))
+                    } else {
+                        div().flex_none().flex().child(tap(chip(t, Some(ic::SYNC), "Reset QMK settings…", false).id("sreset"), cx, |s, _| s.settings_reset_confirm = true))
+                    })),
         )
     }
 
