@@ -3,6 +3,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 const REPO: &str = "ImaEternal/vial-rust";
+pub const REPO_URL: &str = "https://github.com/ImaEternal/vial-rust";
+pub const RELEASES_URL: &str = "https://github.com/ImaEternal/vial-rust/releases";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(windows)]
@@ -16,6 +18,50 @@ const ASSET: &str = "vial-linux-x86_64.tar.gz";
 pub struct Release {
     pub version: String,
     pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChangelogEntry {
+    pub tag: String,
+    pub title: String,
+    pub date: String,
+    pub body: String,
+}
+
+pub fn open_url(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+pub fn fetch_releases(limit: usize) -> Result<Vec<ChangelogEntry>, String> {
+    let body = ureq::get(&format!("https://api.github.com/repos/{REPO}/releases?per_page={}", limit.clamp(1, 15)))
+        .set("User-Agent", "vial-updater")
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| format!("Could not load releases from GitHub: {e}"))?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let list: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let arr = list.as_array().ok_or("Unexpected GitHub response.")?;
+    let mut out = Vec::new();
+    for item in arr {
+        if item["draft"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let tag = item["tag_name"].as_str().unwrap_or("").to_owned();
+        if tag.is_empty() {
+            continue;
+        }
+        let title = item["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&tag).to_owned();
+        let date = item["published_at"].as_str().unwrap_or("").split('T').next().unwrap_or("").to_owned();
+        let body = item["body"].as_str().unwrap_or("").trim().to_owned();
+        out.push(ChangelogEntry { tag, title, date, body });
+    }
+    Ok(out)
 }
 
 fn parts(v: &str) -> Vec<u32> {

@@ -1,5 +1,34 @@
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum WidgetEdge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl WidgetEdge {
+    pub const ALL: [WidgetEdge; 4] = [WidgetEdge::Left, WidgetEdge::Right, WidgetEdge::Top, WidgetEdge::Bottom];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Top => "Top",
+            Self::Bottom => "Bottom",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::Right => Self::Bottom,
+            Self::Bottom => Self::Left,
+            Self::Left => Self::Top,
+            Self::Top => Self::Right,
+        }
+    }
+}
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum ThemeMode {
@@ -86,11 +115,68 @@ pub struct Settings {
     pub tutorial_done: bool,
 
     pub show_demo: bool,
+
+    pub last_seen_version: String,
+
+    pub star_dismissed: bool,
+
+    pub launch_count: u32,
+
+    pub battery_enabled: bool,
+
+    pub battery_low_pct: u8,
+
+    pub battery_alerts: bool,
+
+    pub battery_tray: bool,
+
+    pub battery_hid_probe: bool,
+
+    pub battery_widget: bool,
+
+    pub battery_widget_edge: WidgetEdge,
+
+    pub battery_widget_pinned: bool,
+
+    pub battery_connect_notice: bool,
+
+    pub battery_listen_only: bool,
+
+    pub battery_names: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeMode::Auto, lang: Lang::Qwerty, auto_update: true, show_hex: false, visual_key_picker: false, online_definitions: false, toolbox: true, keypeek: false, peek_size: 60, auto_lock_mins: 0, win_bounds: None, autostart: false, tutorial_done: false, show_demo: false }
+        Self {
+            theme: ThemeMode::Auto,
+            lang: Lang::Qwerty,
+            auto_update: true,
+            show_hex: false,
+            visual_key_picker: false,
+            online_definitions: false,
+            toolbox: true,
+            keypeek: false,
+            peek_size: 60,
+            auto_lock_mins: 0,
+            win_bounds: None,
+            autostart: false,
+            tutorial_done: false,
+            show_demo: false,
+            last_seen_version: String::new(),
+            star_dismissed: false,
+            launch_count: 0,
+            battery_enabled: true,
+            battery_low_pct: 20,
+            battery_alerts: true,
+            battery_tray: true,
+            battery_hid_probe: true,
+            battery_widget: true,
+            battery_widget_edge: WidgetEdge::Right,
+            battery_widget_pinned: false,
+            battery_connect_notice: true,
+            battery_listen_only: false,
+            battery_names: BTreeMap::new(),
+        }
     }
 }
 
@@ -129,6 +215,26 @@ impl Settings {
                 "show_demo" => s.show_demo = v == "true",
                 "online_definitions" => s.online_definitions = v == "true",
                 "visual_key_picker" => s.visual_key_picker = v == "true",
+                "last_seen_version" => s.last_seen_version = v.to_owned(),
+                "star_dismissed" => s.star_dismissed = v == "true",
+                "launch_count" => s.launch_count = v.parse::<u32>().unwrap_or(0),
+                "battery_enabled" => s.battery_enabled = v != "false",
+                "battery_low_pct" => s.battery_low_pct = v.parse::<u8>().unwrap_or(20).clamp(5, 50),
+                "battery_alerts" => s.battery_alerts = v != "false",
+                "battery_tray" => s.battery_tray = v != "false",
+                "battery_hid_probe" => s.battery_hid_probe = v != "false",
+                "battery_widget" => s.battery_widget = v != "false",
+                "battery_widget_right" => s.battery_widget_edge = if v == "false" { WidgetEdge::Left } else { WidgetEdge::Right },
+                "battery_widget_edge" => s.battery_widget_edge = match v { "left" => WidgetEdge::Left, "top" => WidgetEdge::Top, "bottom" => WidgetEdge::Bottom, _ => WidgetEdge::Right },
+                "battery_widget_pinned" => s.battery_widget_pinned = v == "true",
+                "battery_connect_notice" => s.battery_connect_notice = v != "false",
+                "battery_listen_only" => s.battery_listen_only = v == "true",
+                _ if k.starts_with("bat_name.") => {
+                    let dk = k.trim_start_matches("bat_name.").trim();
+                    if !dk.is_empty() && !v.is_empty() {
+                        s.battery_names.insert(dk.to_owned(), v.to_owned());
+                    }
+                }
                 _ => {}
             }
         }
@@ -138,7 +244,41 @@ impl Settings {
     fn render(&self) -> String {
         let theme = match self.theme { ThemeMode::Auto => "auto", ThemeMode::Dark => "dark", ThemeMode::Light => "light" };
         let wb = self.win_bounds.map(|b| format!("win_bounds={},{},{},{}\n", b[0], b[1], b[2], b[3])).unwrap_or_default();
-        format!("theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\ntutorial_done={}\nshow_demo={}\nvisual_key_picker={}\nonline_definitions={}\n{wb}", self.lang.name(), self.auto_update, self.show_hex, self.toolbox, self.keypeek, self.peek_size, self.auto_lock_mins, self.autostart, self.tutorial_done, self.show_demo, self.visual_key_picker, self.online_definitions)
+        let mut names = String::new();
+        for (k, v) in &self.battery_names {
+            let clean = v.replace(['\r', '\n'], " ");
+            if !clean.trim().is_empty() {
+                names.push_str(&format!("bat_name.{k}={}\n", clean.trim()));
+            }
+        }
+        format!(
+            "theme={theme}\nlang={}\nauto_update={}\nshow_hex={}\ntoolbox={}\nkeypeek={}\npeek_size={}\nauto_lock_mins={}\nautostart={}\ntutorial_done={}\nshow_demo={}\nvisual_key_picker={}\nonline_definitions={}\nlast_seen_version={}\nstar_dismissed={}\nlaunch_count={}\nbattery_enabled={}\nbattery_low_pct={}\nbattery_alerts={}\nbattery_tray={}\nbattery_hid_probe={}\nbattery_widget={}\nbattery_widget_edge={}\nbattery_widget_pinned={}\nbattery_connect_notice={}\nbattery_listen_only={}\n{names}{wb}",
+            self.lang.name(),
+            self.auto_update,
+            self.show_hex,
+            self.toolbox,
+            self.keypeek,
+            self.peek_size,
+            self.auto_lock_mins,
+            self.autostart,
+            self.tutorial_done,
+            self.show_demo,
+            self.visual_key_picker,
+            self.online_definitions,
+            self.last_seen_version,
+            self.star_dismissed,
+            self.launch_count,
+            self.battery_enabled,
+            self.battery_low_pct,
+            self.battery_alerts,
+            self.battery_tray,
+            self.battery_hid_probe,
+            self.battery_widget,
+            self.battery_widget_edge.name().to_ascii_lowercase(),
+            self.battery_widget_pinned,
+            self.battery_connect_notice,
+            self.battery_listen_only,
+        )
     }
 
     pub fn save(&self) {

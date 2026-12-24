@@ -141,6 +141,8 @@ Enable **KeyPeek overlay** in **Preferences** to float a click-through mini-keyb
 - **Dynamic entries & settings**: Tap Dance, Combos, Key Overrides, Alt Repeat, and QMK Settings, with **Copy JSON** / **Paste JSON** for bulk editing. QMK settings include plain-language descriptions, numeric units and ranges, labelled adjustment steps, and confirmation before resetting all settings. The tutorial explains these controls and VIA definition recovery.
 - **Lighting**: VialRGB, underglow, and backlight controls clamped to firmware maximums.
 - **Exports & safety**: `keymap.c` export, transactional `.vil` rollback on write failure, UID mismatch warnings, and configurable idle auto-lock.
+- **Wireless battery monitor & edge widget**: tracks battery levels for Bluetooth devices, XInput/PlayStation controllers, Logitech HID++ (with model names), Razer, ATK/VXE/Pulsar/Compx, AULA, and wireless Keychron boards across Windows, macOS, and Linux, with a draggable edge widget (pin, auto-hide in fullscreen, 4-edge snap), tray hover summary, connect/low-battery notices, custom device renaming, and listen-only mode in **Preferences**.
+- **Release notes**: shows a centered changelog popup fetched from GitHub Releases after updating, also accessible from **Preferences → What's new**.
 
 ![Editing a macro](docs/img/macros.gif)
 

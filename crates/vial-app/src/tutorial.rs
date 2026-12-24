@@ -225,6 +225,18 @@ pub const STEPS: &[TourStep] = &[
         action: DemoAction::None,
     },
     TourStep {
+        title: "Wireless Battery Monitor",
+        body: "Track battery percentages for detected wireless keyboards, mice, headsets, and controllers—including supported Keychron, split Vial boards, Bluetooth, XInput, Logitech, AULA, and PlayStation devices.",
+        tips: &[
+            "Sorted weakest first with charging status and low-battery alerts.",
+            "Hover the system tray icon to see battery levels at a glance.",
+            "Configure low-battery threshold, tray tooltip, and HID probing in Preferences.",
+        ],
+        page: Some(Page::Battery),
+        target: Target::Body,
+        action: DemoAction::None,
+    },
+    TourStep {
         title: "QMK Toolbox",
         body: "Flash firmware images, convert a QMK keyboard folder into a Vial keymap folder, or extract vial.json from a firmware binary or connected board.",
         tips: &[
@@ -361,7 +373,7 @@ impl VialApp {
         let picker_on = self.picks_keys() && !(self.page == Page::Macros && !matches!(self.slot, crate::Slot::Macro(..)));
         let layout = Layout::new(vw, vh, picker_on);
         let dev_count = 1;
-        let nav_count = Page::ALL.len() - usize::from(!self.settings.toolbox);
+        let nav_count = Page::ALL.len() - usize::from(!self.settings.toolbox) - usize::from(!self.settings.battery_enabled);
         let is_popup_step = step.action == DemoAction::MacroPopup;
         let rect = if is_popup_step {
             None

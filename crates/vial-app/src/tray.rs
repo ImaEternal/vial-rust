@@ -52,12 +52,34 @@ mod imp {
         flags: u32,
     }
 
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, val: *const core::ffi::c_void, size: u32) -> i32;
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Pt {
+        x: i32,
+        y: i32,
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetWindowRect(hwnd: isize, r: *mut Rect) -> i32;
         fn MonitorFromWindow(hwnd: isize, flags: u32) -> isize;
+        fn MonitorFromPoint(pt: Pt, flags: u32) -> isize;
         fn GetMonitorInfoW(mon: isize, info: *mut MonitorInfo) -> i32;
         fn GetClassNameW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
+        fn GetCursorPos(pt: *mut Pt) -> i32;
+        fn GetAsyncKeyState(vkey: i32) -> i16;
+        fn GetDpiForWindow(hwnd: isize) -> u32;
+        fn SetWindowRgn(hwnd: isize, hrgn: isize, redraw: i32) -> i32;
     }
 
     fn foreground_fullscreen() -> bool {
@@ -80,20 +102,24 @@ mod imp {
         }
     }
 
-    pub fn overlay_blocked(main: isize) -> bool {
-
+    pub fn fullscreen_blocked() -> bool {
         unsafe {
             let mut state = 0;
-
             if SHQueryUserNotificationState(&mut state) == 0 && (3..=4).contains(&state) {
-                return true;
-            }
-
-            if GetForegroundWindow() == main {
                 return true;
             }
         }
         foreground_fullscreen()
+    }
+
+    pub fn overlay_blocked(main: isize) -> bool {
+
+        unsafe {
+            if GetForegroundWindow() == main {
+                return true;
+            }
+        }
+        fullscreen_blocked()
     }
 
     static PREV: OnceLock<std::sync::Mutex<std::collections::HashMap<isize, isize>>> = OnceLock::new();
@@ -177,6 +203,74 @@ mod imp {
         }
     }
 
+    pub fn widget_style(hwnd: isize) {
+
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, -16);
+            let clean_style = (style & !0x00CF_0000) | (0x8000_0000u32 as i32 as isize);
+            SetWindowLongPtrW(hwnd, -16, clean_style);
+            let ex = GetWindowLongPtrW(hwnd, -20);
+            SetWindowLongPtrW(hwnd, -20, (ex & !0x0000_0320) | 0x80 | 0x0800_0000);
+            let no_nc: u32 = 1;
+            let _ = DwmSetWindowAttribute(hwnd, 2, (&no_nc as *const u32).cast(), 4);
+            SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0020);
+        }
+    }
+
+    pub fn dpi_scale(hwnd: isize) -> f32 {
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        if dpi >= 96 { dpi as f32 / 96.0 } else { 1.0 }
+    }
+
+    pub fn mouse_left_down() -> bool {
+        unsafe { GetAsyncKeyState(0x01) < 0 }
+    }
+
+    pub fn set_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
+
+        unsafe { SetWindowPos(hwnd, -1, x, y, w.max(1), h.max(1), 0x0010 | 0x0004) };
+    }
+
+    pub fn set_clip_region(hwnd: isize, x1: i32, y1: i32, x2: i32, y2: i32) {
+        unsafe {
+            let rgn = CreateRectRgn(x1, y1, x2.max(x1 + 1), y2.max(y1 + 1));
+            if rgn != 0 {
+                SetWindowRgn(hwnd, rgn, 0);
+            }
+        }
+    }
+
+    pub fn cursor_pos() -> (i32, i32) {
+        let mut pt = Pt { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut pt) };
+        (pt.x, pt.y)
+    }
+
+    pub fn monitor_areas(hwnd: isize, use_cursor: bool) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+        let mut mi = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: Rect { l: 0, t: 0, r: 1920, b: 1080 }, work: Rect { l: 0, t: 0, r: 1920, b: 1040 }, flags: 0 };
+        unsafe {
+            let mon = if use_cursor {
+                let (cx, cy) = cursor_pos();
+                MonitorFromPoint(Pt { x: cx, y: cy }, 2)
+            } else if hwnd != 0 {
+                MonitorFromWindow(hwnd, 2)
+            } else {
+                MonitorFromPoint(Pt { x: 0, y: 0 }, 1)
+            };
+            if mon != 0 && GetMonitorInfoW(mon, &mut mi) != 0 {
+                return (
+                    (mi.monitor.l, mi.monitor.t, mi.monitor.r, mi.monitor.b),
+                    (mi.work.l, mi.work.t, mi.work.r, mi.work.b),
+                );
+            }
+        }
+        ((0, 0, 1920, 1080), (0, 0, 1920, 1040))
+    }
+
+    pub fn primary_monitor_areas() -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+        monitor_areas(0, false)
+    }
+
     pub fn show_quiet(hwnd: isize) {
 
         unsafe {
@@ -204,6 +298,15 @@ mod imp {
         TRAY.with(|slot| *slot.borrow_mut() = None);
     }
 
+    pub fn set_tooltip(text: &str) {
+        let clipped: String = text.chars().take(120).collect();
+        TRAY.with(|slot| {
+            if let Some(t) = slot.borrow().as_ref() {
+                let _ = t.set_tooltip(Some(clipped));
+            }
+        });
+    }
+
     pub fn poll() -> Option<Action> {
         if let Ok(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } | TrayIconEvent::DoubleClick { .. }) = TrayIconEvent::receiver().try_recv() {
             return Some(Action::Show);
@@ -224,13 +327,35 @@ mod imp {
     pub fn show(_: isize) {}
     pub fn float(_: isize) {}
     pub fn overlay_style(_: isize) {}
+    pub fn widget_style(_: isize) {}
+    pub fn dpi_scale(_: isize) -> f32 {
+        1.0
+    }
+    pub fn mouse_left_down() -> bool {
+        false
+    }
+    pub fn set_rect(_: isize, _: i32, _: i32, _: i32, _: i32) {}
+    pub fn set_clip_region(_: isize, _: i32, _: i32, _: i32, _: i32) {}
+    pub fn cursor_pos() -> (i32, i32) {
+        (0, 0)
+    }
+    pub fn monitor_areas(_: isize, _: bool) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+        ((0, 0, 1920, 1080), (0, 0, 1920, 1040))
+    }
+    pub fn primary_monitor_areas() -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+        ((0, 0, 1920, 1080), (0, 0, 1920, 1040))
+    }
     pub fn show_quiet(_: isize) {}
     pub fn quiet_keys(_: isize) {}
+    pub fn fullscreen_blocked() -> bool {
+        false
+    }
     pub fn overlay_blocked(_: isize) -> bool {
         false
     }
     pub fn init() {}
     pub fn shutdown() {}
+    pub fn set_tooltip(_: &str) {}
     pub fn acquire_single_instance() -> bool {
         true
     }

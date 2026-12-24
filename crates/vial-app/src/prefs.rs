@@ -21,6 +21,31 @@ pub enum UpdateState {
 
 impl VialApp {
 
+    pub fn open_changelog(&mut self, cx: &mut Context<Self>) {
+        self.changelog_open = true;
+        if self.changelog_loading {
+            cx.notify();
+            return;
+        }
+        self.changelog_loading = true;
+        self.changelog_err = None;
+        cx.notify();
+        let task = cx.background_executor().spawn(async { updater::fetch_releases(6) });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            this.update(cx, |s, cx| {
+                s.changelog_loading = false;
+                match r {
+                    Ok(list) => s.changelog = list,
+                    Err(e) => s.changelog_err = Some(e),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn check_update(&mut self, manual: bool, cx: &mut Context<Self>) {
         if matches!(self.update, UpdateState::Checking | UpdateState::Downloading) {
             return;
@@ -213,8 +238,98 @@ impl VialApp {
                             })
                         })),
                 )
-                .child(row("Tutorial", "Walk through every feature in Vial using the Demo keyboard."))
-                .child(div().flex().child(tap(chip(t, Some(ic::PLAY), "Replay tutorial", false).id("p-tut"), cx, |s, cx| s.start_tutorial(cx))))
+                .child(row("Battery monitor", "Track wireless keyboards, mice, headsets, and controllers in the Battery tab, edge widget, and system tray."))
+                .child(tap(toggle(t, "Enable wireless battery monitor", st.battery_enabled).id("p-bat-on"), cx, |s, cx| {
+                    s.settings.battery_enabled = !s.settings.battery_enabled;
+                    s.settings.save();
+                    if !s.settings.battery_enabled && s.page == crate::Page::Battery {
+                        s.set_page(crate::Page::Prefs, cx);
+                    }
+                    s.sync_battery_widget(cx);
+                    s.sync_battery_tray();
+                    if s.settings.battery_enabled {
+                        s.refresh_batteries(false, cx);
+                    }
+                }))
+                .child(tap(toggle(t, "Show floating edge battery widget (auto-hides in fullscreen)", st.battery_widget).id("p-bat-wid"), cx, |s, cx| {
+                    s.settings.battery_widget = !s.settings.battery_widget;
+                    s.settings.save();
+                    s.sync_battery_widget(cx);
+                }))
+                .child(tap(toggle(t, "Keep edge widget pinned open", st.battery_widget_pinned).id("p-bat-pin"), cx, |s, cx| {
+                    s.settings.battery_widget_pinned = !s.settings.battery_widget_pinned;
+                    s.settings.save();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_xs().text_color(rgba(t.muted())).mr_2().child("Edge widget position:"))
+                        .children(crate::settings::WidgetEdge::ALL.into_iter().enumerate().map(|(i, edge)| {
+                            tap(chip(t, None, edge.name(), st.battery_widget_edge == edge).id(("bat-edge", i)), cx, move |s, cx| {
+                                s.settings.battery_widget_edge = edge;
+                                s.settings.save();
+                                #[cfg(not(windows))]
+                                s.restart_battery_widget(cx);
+                                cx.notify();
+                            })
+                        })),
+                )
+                .child(tap(toggle(t, "Show battery levels in tray tooltip", st.battery_tray).id("p-bat-tray"), cx, |s, _| {
+                    s.settings.battery_tray = !s.settings.battery_tray;
+                    s.settings.save();
+                    s.sync_battery_tray();
+                }))
+                .child(tap(toggle(t, "Show connect and disconnect notices", st.battery_connect_notice).id("p-bat-conn"), cx, |s, _| {
+                    s.settings.battery_connect_notice = !s.settings.battery_connect_notice;
+                    s.settings.save();
+                }))
+                .child(tap(toggle(t, "Alert when a device drops below low-battery threshold", st.battery_alerts).id("p-bat-alert"), cx, |s, _| {
+                    s.settings.battery_alerts = !s.settings.battery_alerts;
+                    s.settings.save();
+                }))
+                .child(tap(toggle(t, "Listen-only mode (Bluetooth/OS only, no HID writes)", st.battery_listen_only).id("p-bat-listen"), cx, |s, cx| {
+                    s.settings.battery_listen_only = !s.settings.battery_listen_only;
+                    s.settings.save();
+                    if s.settings.battery_enabled {
+                        s.refresh_batteries(false, cx);
+                    }
+                }))
+                .child(tap(toggle(t, "Probe wireless HID dongles (Logitech, Razer, ATK/VXE, AULA, PlayStation)", st.battery_hid_probe).id("p-bat-hid"), cx, |s, cx| {
+                    s.settings.battery_hid_probe = !s.settings.battery_hid_probe;
+                    s.settings.save();
+                    if s.settings.battery_enabled {
+                        s.refresh_batteries(false, cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_xs().text_color(rgba(t.muted())).mr_2().child("Low battery alert:"))
+                        .children([10u8, 15, 20, 30].into_iter().map(|pct| {
+                            tap(chip(t, None, format!("{pct}%"), st.battery_low_pct == pct).id(("bat-low", pct as usize)), cx, move |s, _| {
+                                s.settings.battery_low_pct = pct;
+                                s.battery_warned.clear();
+                                s.settings.save();
+                            })
+                        })),
+                )
+                .child(row("Tutorial & Changelog", "Replay the guided tour, view GitHub release notes, or support the project."))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(tap(chip(t, Some(ic::PLAY), "Replay tutorial", false).id("p-tut"), cx, |s, cx| s.start_tutorial(cx)))
+                        .child(tap(chip(t, Some(ic::INFO), "What's new", false).id("p-changelog"), cx, |s, cx| s.open_changelog(cx)))
+                        .child(tap(chip(t, Some(ic::STAR), "Star on GitHub", false).id("p-star"), cx, |s, _| {
+                            s.star_prompt = true;
+                        })),
+                )
                 .child(row("Demo keyboard", "Show the built-in practice keyboard in the sidebar list."))
                 .child(tap(toggle(t, "Show Demo keyboard in sidebar", st.show_demo).id("p-demo"), cx, |s, cx| {
                     s.settings.show_demo = !s.settings.show_demo;

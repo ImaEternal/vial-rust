@@ -1,6 +1,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
+pub mod battery;
 pub mod keycodes;
 pub mod catalog;
 pub mod recovery;

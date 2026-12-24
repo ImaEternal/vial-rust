@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod battery_ui;
+mod battery_widget;
 mod glyph;
 #[cfg(test)]
 mod keychron_preview;
@@ -66,12 +68,13 @@ pub enum Page {
     Settings,
     Lighting,
     Tester,
+    Battery,
     Toolbox,
     Prefs,
 }
 
 impl Page {
-    const ALL: [Page; 11] = [Page::Keymap, Page::Macros, Page::TapDance, Page::Combos, Page::Overrides, Page::AltRepeat, Page::Settings, Page::Lighting, Page::Tester, Page::Toolbox, Page::Prefs];
+    const ALL: [Page; 12] = [Page::Keymap, Page::Macros, Page::TapDance, Page::Combos, Page::Overrides, Page::AltRepeat, Page::Settings, Page::Lighting, Page::Tester, Page::Battery, Page::Toolbox, Page::Prefs];
     fn name(self) -> &'static str {
         match self {
             Page::Keymap => "Keymap",
@@ -83,6 +86,7 @@ impl Page {
             Page::Settings => "QMK Settings",
             Page::Lighting => "Lighting",
             Page::Tester => "Tester",
+            Page::Battery => "Battery",
             Page::Toolbox => "QMK Toolbox",
             Page::Prefs => "Preferences",
         }
@@ -98,6 +102,7 @@ impl Page {
             Page::Settings => ic::SETTINGS,
             Page::Lighting => ic::BRIGHT,
             Page::Tester => ic::DIAG,
+            Page::Battery => ic::BATTERY,
             Page::Toolbox => ic::SAVE,
             Page::Prefs => ic::THEME,
         }
@@ -258,6 +263,18 @@ pub struct VialApp {
 
     pub unlock_ask: bool,
     pub update_prompt: bool,
+    pub changelog_open: bool,
+    pub changelog_loading: bool,
+    pub changelog: Vec<updater::ChangelogEntry>,
+    pub changelog_err: Option<String>,
+    pub star_prompt: bool,
+    pub batteries: Vec<vial_core::battery::BatteryDevice>,
+    pub battery_scanning: bool,
+    pub battery_warned: Vec<String>,
+    pub battery_seen: Option<Vec<(String, String)>>,
+    pub battery_rename: Option<(String, String)>,
+    pub battery_win: Option<WindowHandle<battery_widget::BatteryWidgetView>>,
+    pub battery_opening: bool,
     lit: Vec<bool>,
     tester: TesterState,
     pub peek: Arc<Mutex<vial_core::peek::PeekState>>,
@@ -453,8 +470,16 @@ fn profiles() -> Vec<vial_core::Profile> {
 
 impl VialApp {
     fn new(hwnd: isize, cx: &mut Context<Self>) -> Self {
-        let settings = Settings::load();
+        let mut settings = Settings::load();
         let tutorial = if settings.tutorial_done { None } else { Some(0) };
+        settings.launch_count = settings.launch_count.saturating_add(1);
+        let version_changed = !settings.last_seen_version.is_empty() && settings.last_seen_version != updater::CURRENT;
+        let changelog_open = tutorial.is_none() && version_changed;
+        let star_prompt = tutorial.is_none() && !changelog_open && !settings.star_dismissed && settings.launch_count >= 2;
+        if settings.last_seen_version != updater::CURRENT {
+            settings.last_seen_version = updater::CURRENT.to_owned();
+        }
+        settings.save();
         let dark = match settings.theme {
             ThemeMode::Auto => system_dark(),
             ThemeMode::Dark => true,
@@ -515,6 +540,18 @@ impl VialApp {
             unlock: None,
             unlock_ask: false,
             update_prompt: false,
+            changelog_open,
+            changelog_loading: false,
+            changelog: vec![],
+            changelog_err: None,
+            star_prompt,
+            batteries: vec![],
+            battery_scanning: false,
+            battery_warned: vec![],
+            battery_seen: None,
+            battery_rename: None,
+            battery_win: None,
+            battery_opening: false,
             lit: vec![],
             tester: TesterState::default(),
             peek: Arc::default(),
@@ -538,6 +575,26 @@ impl VialApp {
         #[cfg(test)]
         if UI_PREVIEW.load(std::sync::atomic::Ordering::Relaxed) { return s; }
         s.use_keyboard(Keyboard::demo());
+        if s.changelog_open {
+            s.open_changelog(cx);
+        }
+        s.sync_battery_widget(cx);
+
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            loop {
+                let ok = this.update(cx, |s, cx| {
+                    if s.settings.battery_enabled {
+                        s.refresh_batteries(false, cx);
+                    }
+                });
+                if ok.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_secs(60)).await;
+            }
+        })
+        .detach();
 
 
         cx.spawn(async move |this, cx| {
@@ -1366,6 +1423,7 @@ impl VialApp {
             Page::Tester => (ic::DIAG, "Press keys on your keyboard. Each key you press lights up here.".into()),
             Page::Toolbox => (ic::SAVE, "Flash new firmware. Put the keyboard in bootloader mode, choose the file, press Flash.".into()),
             Page::Prefs => (ic::THEME, "How Vial looks and behaves. Changes are saved right away.".into()),
+            Page::Battery => (ic::BATTERY, "Wireless battery levels for detected keyboards, mice, headsets, and controllers.".into()),
         };
         (i, text.into(), Kind::Info)
     }
@@ -1650,6 +1708,50 @@ impl VialApp {
                     }
                 }
             }
+            cx.notify();
+            return;
+        }
+        if let Some((dev_key, mut buf)) = self.battery_rename.take() {
+            match k {
+                "escape" => {}
+                "enter" => {
+                    let trimmed = buf.trim().to_owned();
+                    if trimmed.is_empty() {
+                        self.settings.battery_names.remove(&dev_key);
+                    } else {
+                        self.settings.battery_names.insert(dev_key, trimmed);
+                    }
+                    self.settings.save();
+                    self.sync_battery_tray();
+                }
+                "backspace" => {
+                    buf.pop();
+                    self.battery_rename = Some((dev_key, buf));
+                }
+                "space" => {
+                    buf.push(' ');
+                    self.battery_rename = Some((dev_key, buf));
+                }
+                _ => {
+                    if !e.keystroke.modifiers.control
+                        && !e.keystroke.modifiers.platform
+                        && let Some(c) = e.keystroke.key_char.as_deref().filter(|c| c.chars().all(|ch| !ch.is_control()))
+                    {
+                        buf.push_str(c);
+                    }
+                    self.battery_rename = Some((dev_key, buf));
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if self.changelog_open && k == "escape" {
+            self.changelog_open = false;
+            cx.notify();
+            return;
+        }
+        if self.star_prompt && k == "escape" {
+            self.star_prompt = false;
             cx.notify();
             return;
         }
@@ -2041,6 +2143,26 @@ impl Render for VialApp {
             dev_list = dev_list.child(tap(chip(t, Some(ic::KEYBOARD), "Demo keyboard", demo_on).id("demo"), cx, |s, cx| {
                 s.auto_connect = false;
                 s.use_keyboard(Keyboard::demo());
+        if s.changelog_open {
+            s.open_changelog(cx);
+        }
+        s.sync_battery_widget(cx);
+
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            loop {
+                let ok = this.update(cx, |s, cx| {
+                    if s.settings.battery_enabled {
+                        s.refresh_batteries(false, cx);
+                    }
+                });
+                if ok.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_secs(60)).await;
+            }
+        })
+        .detach();
                 s.device = None;
                 s.sync_peek(cx);
                 s.say(Kind::Info, "Showing the demo keyboard.");
@@ -2060,7 +2182,8 @@ impl Render for VialApp {
             })
         };
         let mut nav = div().flex().flex_col().gap_1();
-        for p in Page::ALL.into_iter().filter(|p| *p != Page::Toolbox || self.settings.toolbox) {
+        let low_bat = self.lowest_battery();
+        for p in Page::ALL.into_iter().filter(|p| (*p != Page::Toolbox || self.settings.toolbox) && (*p != Page::Battery || self.settings.battery_enabled)) {
             let on = self.page == p;
             let empty = counts(p) == Some(0);
             let ink = rgba(if on { t.on_ink() } else if empty { t.muted() } else { t.text() });
@@ -2074,9 +2197,11 @@ impl Render for VialApp {
                 Page::Settings => "Tune QMK firmware settings and supported Keychron controls",
                 Page::Lighting => "Adjust VialRGB, underglow, and backlight",
                 Page::Tester => "Test keys live in Typing mode or raw PCB switches in Matrix mode",
+                Page::Battery => "Monitor battery levels for wireless keyboards, mice, headsets, and controllers",
                 Page::Toolbox => "Flash firmware, convert QMK folders, or extract vial.json",
-                Page::Prefs => "Layouts, KeyPeek overlay, auto-lock, updates, and replay tutorial",
+                Page::Prefs => "Layouts, KeyPeek overlay, battery monitor, auto-lock, updates, and replay tutorial",
             };
+            let bat_badge = if p == Page::Battery { low_bat.map(|b| format!("{b}%")) } else { None };
             nav = nav.child(
                 tap(
                     div()
@@ -2102,6 +2227,7 @@ impl Render for VialApp {
                         }))
                         .child(icon(p.icon(), 16.0, ink))
                         .child(div().flex_1().child(p.name()))
+                        .when_some(bat_badge, |d, b| d.child(div().text_xs().text_color(if low_bat.is_some_and(|x| x <= self.settings.battery_low_pct) { rgba(0xFF5C5CFF) } else { ink }).child(b)))
                         .when(empty, |d| d.child(div().text_xs().child("n/a"))),
                     cx,
                     move |s, cx| s.set_page(p, cx),
@@ -2221,6 +2347,7 @@ impl Render for VialApp {
         let body = match self.page {
             Page::Keymap => self.keymap_toolbar(cx, cx0, body_top, cw, layers),
             Page::Tester => self.page_tester(cx, (cx0, body_top, cw, body_bottom - body_top)),
+            Page::Battery => self.page_battery(cx, (cx0, body_top, cw, body_bottom - body_top)),
             Page::Toolbox => self.page_toolbox(cx, (cx0, body_top, cw, body_bottom - body_top)),
             Page::Prefs => self.page_prefs(cx, (cx0, body_top, cw, body_bottom - body_top)),
             Page::Macros => self.page_macros(cx, (cx0, body_top, cw, body_bottom - body_top)),
@@ -2358,6 +2485,174 @@ impl Render for VialApp {
             .child(titlebar)
             .children(unlock_card)
             .children(update_card)
+            .children(self.changelog_open.then(|| {
+                div()
+                    .id("changelog-scrim")
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(px(vw))
+                    .h(px(vh))
+                    .bg(rgba(if t.dark { 0x000000A8 } else { 0x00000078 }))
+            }))
+            .children(self.changelog_open.then(|| {
+                let cw = 640.0_f32.min((vw - 48.0).max(300.0));
+                let ch = 480.0_f32.min((vh - TITLEBAR - 48.0).max(260.0));
+                let mut list = div().id("changelog-scroll").flex_1().min_h(px(0.0)).w_full().flex().flex_col().gap_3().overflow_y_scroll();
+                if self.changelog_loading {
+                    list = list.child(div().text_sm().text_color(rgba(t.muted())).child("Loading releases from GitHub…"));
+                } else if let Some(err) = &self.changelog_err {
+                    list = list.child(div().text_sm().text_color(rgba(0xFF5C5CFF)).child(err.clone()));
+                } else if self.changelog.is_empty() {
+                    list = list.child(div().text_sm().text_color(rgba(t.muted())).child("No release notes found."));
+                } else {
+                    for (ri, rel) in self.changelog.iter().enumerate() {
+                        let mut lines = div().flex().flex_col().gap_1();
+                        for raw in rel.body.lines() {
+                            let line = raw.trim();
+                            if line.is_empty() {
+                                continue;
+                            }
+                            let clean = line.trim_start_matches("- ").trim_start_matches("* ");
+                            lines = lines.child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .gap_2()
+                                    .child(div().text_xs().text_color(rgba(0xA3FF12FF)).child("•"))
+                                    .child(div().flex_1().text_xs().text_color(rgba(t.text())).child(clean.to_owned())),
+                            );
+                        }
+                        list = list.child(
+                            div()
+                                .id(("chg-rel", ri))
+                                .p_3()
+                                .rounded_xl()
+                                .bg(rgba(t.panel()))
+                                .border_1()
+                                .border_color(rgba(t.border()))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(rel.title.clone()))
+                                        .child(div().text_xs().text_color(rgba(t.muted())).child(rel.date.clone())),
+                                )
+                                .child(lines),
+                        );
+                    }
+                }
+                div()
+                    .id("changelog-card")
+                    .absolute()
+                    .left(px(((vw - cw) / 2.0).max(16.0)))
+                    .top(px(((vh - ch) / 2.0).clamp(TITLEBAR + 16.0, (vh - ch - 16.0).max(TITLEBAR + 16.0))))
+                    .w(px(cw))
+                    .h(px(ch))
+                    .p_5()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .rounded_2xl()
+                    .bg(rgba(if t.dark { 0x101012F5 } else { 0xFAFAFBF5 }))
+                    .border_2()
+                    .border_color(rgba(t.border()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(icon(ic::INFO, 20.0, rgba(0xA3FF12FF)))
+                                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child(format!("What's New in Vial {}", updater::CURRENT))),
+                            )
+                            .child(tap(ui::round_btn(t, "×").id("chg-x"), cx, |s, _| s.changelog_open = false)),
+                    )
+                    .child(list)
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .child(tap(chip(t, Some(ic::OPEN), "View on GitHub", false).id("chg-gh"), cx, |_, _| {
+                                updater::open_url(updater::RELEASES_URL);
+                            }))
+                            .child(tap(chip(t, Some(ic::CHECK), "Close", true).id("chg-ok"), cx, |s, _| {
+                                s.changelog_open = false;
+                            })),
+                    )
+            }))
+            .children((self.star_prompt && !self.changelog_open && self.tutorial.is_none()).then(|| {
+                div()
+                    .id("star-scrim")
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(px(vw))
+                    .h(px(vh))
+                    .bg(rgba(if t.dark { 0x000000A8 } else { 0x00000078 }))
+            }))
+            .children((self.star_prompt && !self.changelog_open && self.tutorial.is_none()).then(|| {
+                let cw = 460.0_f32.min((vw - 48.0).max(280.0));
+                let ch = 240.0_f32.min((vh - TITLEBAR - 48.0).max(200.0));
+                div()
+                    .id("star-card")
+                    .absolute()
+                    .left(px(((vw - cw) / 2.0).max(16.0)))
+                    .top(px(((vh - ch) / 2.0).clamp(TITLEBAR + 16.0, (vh - ch - 16.0).max(TITLEBAR + 16.0))))
+                    .w(px(cw))
+                    .h(px(ch))
+                    .p_5()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .rounded_2xl()
+                    .bg(rgba(if t.dark { 0x101012F5 } else { 0xFAFAFBF5 }))
+                    .border_2()
+                    .border_color(rgba(0xFFC83DCC))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon(ic::STAR, 22.0, rgba(0xFFC83DFF)))
+                            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(rgba(t.text())).child("Enjoying Vial?")),
+                    )
+                    .child(div().text_sm().text_color(rgba(t.muted())).child("If Vial has been helpful for your keyboards, a quick star on GitHub helps others discover the project and supports ongoing updates."))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_2()
+                            .child(tap(chip(t, None, "Don't ask again", false).id("star-never"), cx, |s, _| {
+                                s.star_prompt = false;
+                                s.settings.star_dismissed = true;
+                                s.settings.save();
+                            }))
+                            .child(tap(chip(t, None, "Maybe later", false).id("star-later"), cx, |s, _| {
+                                s.star_prompt = false;
+                            }))
+                            .child(tap(chip(t, Some(ic::STAR), "Star on GitHub", true).id("star-go"), cx, |s, _| {
+                                updater::open_url(updater::REPO_URL);
+                                s.star_prompt = false;
+                                s.settings.star_dismissed = true;
+                                s.settings.save();
+                                s.say(Kind::Ok, "Thanks for supporting Vial!");
+                            })),
+                    )
+            }))
             .children(self.macro_editor.as_ref().map(|_| {
                 div()
                     .id("macro-editor-scrim")
